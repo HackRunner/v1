@@ -1,7 +1,11 @@
+import secrets
+import string
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from gotrue.errors import AuthApiError
+# supabase>=2.x raises supabase_auth errors; the old standalone `gotrue` package
+# defines a different AuthApiError class, so catching that one never matched.
+from supabase_auth.errors import AuthApiError
 from pydantic import BaseModel
 
 from app.supabase_client import supabase
@@ -40,13 +44,21 @@ def signup(req: SignupRequest):
     # Step 2: Insert role into users table
     # Kept separate so a DB failure doesn't get confused with an auth failure.
     # Note: if this fails, an orphaned auth user may exist — monitor 500s here.
+    profile = {
+        "id": user.id,
+        "email": req.email,
+        "role": req.role,
+        "name": req.name
+    }
+    # Teachers get a class code that students use in /student/join-class
+    class_code = None
+    if req.role == "teacher":
+        alphabet = string.ascii_uppercase + string.digits
+        class_code = "".join(secrets.choice(alphabet) for _ in range(6))
+        profile["class_code"] = class_code
+
     try:
-        supabase.table("users").insert({
-            "id": user.id,
-            "email": req.email,
-            "role": req.role,
-            "name": req.name
-        }).execute()
+        supabase.table("users").insert(profile).execute()
     except Exception as e:
         # Auth user was created but profile insert failed — log clearly
         raise HTTPException(
@@ -57,7 +69,8 @@ def signup(req: SignupRequest):
     return {
         "message": "User created",
         "user_id": user.id,
-        "role": req.role
+        "role": req.role,
+        "class_code": class_code
     }
 
 
@@ -104,5 +117,6 @@ def login(req: LoginRequest):
         "user_id": user.id,
         "email": user.email,
         "role": role,
+        "class_code": user_data.data[0].get("class_code"),
         "access_token": session.access_token
     }

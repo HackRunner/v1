@@ -5,10 +5,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.supabase_client import supabase
+from app.model import grade_short_answer
 
 router = APIRouter()
 
 import re
+
+MAX_SHORT_ANSWER_WORDS = 20
 
 def normalize_answer(text: str):
 
@@ -124,6 +127,9 @@ def submit_answer(req: SubmitRequest):
         .lower()
     )
 
+    graded_by = None
+    grading_reason = None
+
     if question_type == "mcq":
         correct_answer = (
             question["correct_answer"]
@@ -158,11 +164,44 @@ def submit_answer(req: SubmitRequest):
             correct_answer
         )
 
+        # 1. Fast path: exact match after normalisation, no model call.
         is_correct = (
             user_answer
             ==
             expected_answer
         )
+
+        if is_correct:
+            graded_by = "exact_match"
+            grading_reason = "Your answer matches the expected answer."
+
+        # 2. Long answers are rejected without calling the model.
+        elif len(req.selected_answer.split()) > MAX_SHORT_ANSWER_WORDS:
+            graded_by = "length_limit"
+            grading_reason = (
+                f"Answers longer than {MAX_SHORT_ANSWER_WORDS} words "
+                "are not accepted. Keep it short."
+            )
+
+        # 3. Semantic grading with the local model.
+        else:
+            verdict = grade_short_answer(
+                question["question"],
+                correct_answer,
+                req.selected_answer
+            )
+
+            if verdict is None:
+                # Ollama unreachable or timed out: keep the exact-match result.
+                graded_by = "exact_match_fallback"
+                grading_reason = (
+                    "The AI grader is unavailable, so your answer was "
+                    "checked by exact match only."
+                )
+            else:
+                graded_by = "ai"
+                is_correct = verdict["correct"]
+                grading_reason = verdict["reason"]
 
     else:
         raise HTTPException(
@@ -193,7 +232,9 @@ def submit_answer(req: SubmitRequest):
         "correct": is_correct,
         "correct_answer": correct_answer,
         "your_answer": req.selected_answer,
-        "explanation": question["explanation"]
+        "explanation": question["explanation"],
+        "graded_by": graded_by,
+        "grading_reason": grading_reason
     }
 
 
