@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from app.supabase_client import supabase
+from app.utils import normalize_topic
 
 router = APIRouter()
 
@@ -163,7 +164,9 @@ def topic_stats(teacher_id: str):
             .in_("id", question_ids) \
             .execute()
 
-        topic_map = {q["id"]: q["topic"] for q in questions.data}
+        # Group by normalised topic so "Phishing" and "phishing" count as one,
+        # including rows stored before topics were normalised.
+        topic_map = {q["id"]: normalize_topic(q["topic"]) for q in questions.data}
 
         topic_scores = {}
 

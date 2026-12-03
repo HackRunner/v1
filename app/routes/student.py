@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from app.supabase_client import supabase
 from app.model import grade_short_answer
+from app.utils import normalize_topic
 
 router = APIRouter()
 
@@ -67,7 +68,7 @@ def get_question(req: QuestionRequest):
         # 1. Fetch questions from DB (NO LLM)
         res = supabase.table("questions") \
             .select("*") \
-            .ilike("topic", f"%{req.topic.lower()}%") \
+            .ilike("topic", f"%{normalize_topic(req.topic)}%") \
             .eq("type", req.question_type) \
             .execute()
 
@@ -247,7 +248,7 @@ def give_feedback(req: FeedbackRequest):
     try:
         supabase.table("feedback").insert({
             "student_id": req.user_id,
-            "topic": req.topic.lower(),
+            "topic": normalize_topic(req.topic),
             "feedback": req.feedback
         }).execute()
 

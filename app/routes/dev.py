@@ -2,7 +2,7 @@ from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException
 from app.supabase_client import supabase
 from app.model import generate_mcq
-from app.utils import extract_json, validate_mcq
+from app.utils import extract_json, validate_mcq, normalize_topic
 from app.logger import LOG_FILE, read_logs, log_entry  # add log_entry here
 router = APIRouter()
 
@@ -149,7 +149,9 @@ def bulk_generate(req: BulkGenerateRequest):
                 question_data = {
                     "type": parsed.get("type"),
                     "difficulty": parsed.get("difficulty"),
-                    "topic": parsed.get("topic"),
+                    # Store the topic that was asked for, normalised. The model's
+                    # echo varies in case and wording ("Phishing", "Phishing Attack").
+                    "topic": normalize_topic(req.topic),
                     "question": parsed.get("question"),
                     "options": parsed.get("options"),
                     "correct_answer": parsed.get("correct_answer"),
@@ -197,7 +199,7 @@ def generate_and_store(req: BulkGenerateRequest):
                     # This route only generates MCQs; without "type" the
                     # student route (which filters on type) never serves them.
                     "type": "mcq",
-                    "topic": req.topic.lower(),
+                    "topic": normalize_topic(req.topic),
                     "question": parsed.get("question"),
                     "options": parsed.get("options"),
                     "correct_answer": parsed.get("correct_answer"),

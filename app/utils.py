@@ -16,6 +16,11 @@ STOP_WORDS = {
 KEYWORD_MATCH_FRACTION = 2  # divisor: len(keywords) // KEYWORD_MATCH_FRACTION
 
 
+def normalize_topic(topic) -> str:
+    """One spelling per topic: lowercase, trimmed, single spaces ("  Phishing  Attack" -> "phishing attack")."""
+    return " ".join(str(topic or "").lower().split())
+
+
 def extract_json(text: str):
     
     try:
