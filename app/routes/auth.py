@@ -1,10 +1,14 @@
+import secrets
+import string
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from gotrue.errors import AuthApiError
+# supabase>=2.x raises supabase_auth errors; the old standalone `gotrue` package
+# defines a different AuthApiError class, so catching that one never matched.
+from supabase_auth.errors import AuthApiError, AuthError
 from pydantic import BaseModel
 
-from app.supabase_client import supabase
+from app.supabase_client import new_client
 
 router = APIRouter()
 
@@ -22,6 +26,10 @@ class LoginRequest(BaseModel):
 
 @router.post("/signup")
 def signup(req: SignupRequest):
+    # A client for this request only: signing up logs it in as the new user,
+    # which must never leak into other requests.
+    supabase = new_client()
+
     # Step 1: Create user in Supabase Auth
     try:
         auth_res = supabase.auth.sign_up({
@@ -40,13 +48,21 @@ def signup(req: SignupRequest):
     # Step 2: Insert role into users table
     # Kept separate so a DB failure doesn't get confused with an auth failure.
     # Note: if this fails, an orphaned auth user may exist — monitor 500s here.
+    profile = {
+        "id": user.id,
+        "email": req.email,
+        "role": req.role,
+        "name": req.name
+    }
+    # Teachers get a class code that students use in /student/join-class
+    class_code = None
+    if req.role == "teacher":
+        alphabet = string.ascii_uppercase + string.digits
+        class_code = "".join(secrets.choice(alphabet) for _ in range(6))
+        profile["class_code"] = class_code
+
     try:
-        supabase.table("users").insert({
-            "id": user.id,
-            "email": req.email,
-            "role": req.role,
-            "name": req.name
-        }).execute()
+        supabase.table("users").insert(profile).execute()
     except Exception as e:
         # Auth user was created but profile insert failed — log clearly
         raise HTTPException(
@@ -57,12 +73,16 @@ def signup(req: SignupRequest):
     return {
         "message": "User created",
         "user_id": user.id,
-        "role": req.role
+        "role": req.role,
+        "class_code": class_code
     }
 
 
 @router.post("/login")
 def login(req: LoginRequest):
+    # A client for this request only (see signup).
+    supabase = new_client()
+
     # Step 1: Authenticate credentials
     try:
         res = supabase.auth.sign_in_with_password({
@@ -70,8 +90,19 @@ def login(req: LoginRequest):
             "password": req.password
         })
     except AuthApiError as e:
-        # Credential failure — correct to return 401
+        # Only a real credentials failure is "invalid credentials". Supabase also
+        # rate-limits sign-ins per IP (429); reporting that as a wrong password
+        # sends people hunting for a typo that isn't there.
+        if e.status == 429 or e.code == "over_request_rate_limit":
+            raise HTTPException(status_code=429, detail="Too many login attempts from this network. Wait a few minutes, then try again.")
+        if e.code == "email_not_confirmed":
+            raise HTTPException(status_code=403, detail="Email confirmation required")
+        if e.status >= 500:
+            raise HTTPException(status_code=503, detail="The login service is not responding. Try again in a moment.")
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    except AuthError:
+        # Network problem between this server and Supabase Auth (retryable)
+        raise HTTPException(status_code=503, detail="The login service is not responding. Try again in a moment.")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))  # temporarily
 
@@ -104,5 +135,6 @@ def login(req: LoginRequest):
         "user_id": user.id,
         "email": user.email,
         "role": role,
+        "class_code": user_data.data[0].get("class_code"),
         "access_token": session.access_token
     }

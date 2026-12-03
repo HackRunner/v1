@@ -16,6 +16,80 @@ STOP_WORDS = {
 KEYWORD_MATCH_FRACTION = 2  # divisor: len(keywords) // KEYWORD_MATCH_FRACTION
 
 
+def normalize_topic(topic) -> str:
+    """One spelling per topic: lowercase, trimmed, single spaces ("  Phishing  Attack" -> "phishing attack")."""
+    return " ".join(str(topic or "").lower().split())
+
+
+def _content_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if w not in STOP_WORDS}
+
+
+def answer_only_repeats_question(question: str, reference: str, answer: str) -> bool:
+    """
+    True if every meaningful word of the answer already appears in the question
+    (e.g. "phishing" for "What is a common method used in phishing attacks?").
+    Such an answer adds nothing. Not applied when the reference answer is itself
+    in the question (either/or questions like "HTTP or HTTPS?").
+    """
+    a = _content_words(answer)
+    q = _content_words(question)
+    r = _content_words(reference)
+    return bool(a) and a <= q and not (r and r <= q)
+
+
+# ── Near-duplicate questions ──────────────────────────────────────────────────
+# Words that don't change what a question asks ("primary function", "in a network
+# security context", "involves an attacker"), so rewordings of one question compare equal.
+_FILLER_WORDS = STOP_WORDS | {
+    "what", "which", "who", "why", "how", "where", "following", "using", "your",
+    "you", "cybersecurity", "context", "real", "world", "scenario", "term",
+    "called", "known", "best", "describe", "describes", "refer", "refers",
+    "primary", "primarily", "main", "mainly", "key", "purpose", "function", "role",
+    "goal", "aim", "objective", "network", "security", "attack", "attacker",
+    "user", "involve", "typically", "usually", "should",
+}
+NEAR_DUPLICATE_JACCARD = 0.8
+
+
+def question_signature(text: str) -> frozenset:
+    """The question's meaningful words, normalised: lowercase, no punctuation, singular, filler removed."""
+    words = []
+    for w in re.findall(r"[a-z0-9]+", str(text or "").lower()):
+        if w in _FILLER_WORDS:   # before singularising, so "does" doesn't become "doe"
+            continue
+        if len(w) > 4 and w.endswith("ies"):
+            w = w[:-3] + "y"
+        elif len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            w = w[:-1]
+        if w not in _FILLER_WORDS:
+            words.append(w)
+    return frozenset(words)
+
+
+def find_near_duplicate(question: str, existing: list[str]) -> str | None:
+    """
+    Return the first existing question that is the same or near-identical to `question`
+    (same normalised words, or at least 80% of their words shared), else None.
+    """
+    sig = question_signature(question)
+    if not sig:
+        return None
+    for other in existing:
+        o = question_signature(other)
+        if o and (sig == o or len(sig & o) / len(sig | o) >= NEAR_DUPLICATE_JACCARD):
+            return other
+    return None
+    for other in existing:
+        o = question_signature(other)
+        if not o:
+            continue
+        small, big = (sig, o) if len(sig) <= len(o) else (o, sig)
+        if sig == o or (len(small) >= 2 and small <= big) or len(sig & o) / len(sig | o) >= NEAR_DUPLICATE_JACCARD:
+            return other
+    return None
+
+
 def extract_json(text: str):
     
     try:
@@ -232,6 +306,55 @@ def has_multiple_correct_options(data):
     return False
 
 
+# Wording that invites many valid answers ("What is a common method ...?").
+# Short-answer questions need one clear answer, so these are rejected.
+OPEN_ENDED_PATTERNS = [
+    r"\ba common\b",
+    r"\ban? (?:typical|possible|good|popular|frequent)\b",
+    r"\ban? example\b",
+    r"\bone (?:way|method|example|sign|type|reason|of the)\b",
+    r"\ban?(?:other)? way to\b",
+    r"\ba type of\b",
+    r"\ba kind of\b",
+    r"\bname (?:a|an|one|any)\b",
+    r"\bgive (?:a|an|one)\b",
+    r"\bwhat are some\b",
+    r"\bsome (?:ways?|methods?|examples?|signs?)\b",
+]
+
+
+def is_open_ended_question(question: str) -> bool:
+    q = str(question or "").lower()
+    return any(re.search(p, q) for p in OPEN_ENDED_PATTERNS)
+
+
+_ACRONYM_QUESTION = re.compile(r"\b([A-Za-z][A-Za-z0-9-]{1,9})['\"’]?\s+stand\s+for\b")
+_ACRONYM_SMALL_WORDS = {"a", "an", "the", "of", "and", "for", "to", "in", "on", "or", "with"}
+
+
+def acronym_answer_mismatch(question: str, answer: str) -> bool:
+    """
+    For "What does X stand for?" questions: True if the answer can't be an expansion
+    of X, e.g. "SALT" -> "Salt value", "Trojan" -> "A type of malware". The answer's
+    word initials must follow X's letters in order, and X's letters must appear in
+    order in the answer ("HTTPS" -> "Hypertext Transfer Protocol Secure" passes).
+    """
+    m = _ACRONYM_QUESTION.search(str(question or ""))
+    if not m:
+        return False
+    letters = [c for c in m.group(1).lower() if c.isalnum()]
+    all_words = re.findall(r"[a-z0-9]+", str(answer or "").lower())
+    words = [w for w in all_words if w not in _ACRONYM_SMALL_WORDS]
+    if not words:
+        return True
+
+    def in_order(needles, haystack):
+        it = iter(haystack)
+        return all(n in it for n in needles)
+
+    return not (in_order([w[0] for w in words], letters) and in_order(letters, "".join(all_words)))
+
+
 def validate_short_answer(data):
     if data is None:
         return False, "invalid_json"
@@ -258,8 +381,14 @@ def validate_short_answer(data):
     if len(data["question"].split()) < 5:
         return False, "low_quality_question"
 
+    if is_open_ended_question(data["question"]):
+        return False, "open_ended_question"
+
     if answer_words > 8:
         return False, "Answer too long"
+
+    if acronym_answer_mismatch(data["question"], data["answer"]):
+        return False, "acronym_answer_mismatch"
 
     if len(data["explanation"].split()) < 5:
         return False, "weak_explanation"
