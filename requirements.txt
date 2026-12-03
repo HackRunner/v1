@@ -7,3 +7,5 @@ supabase==2.34.1
 supabase-auth==2.34.1
 postgrest==2.34.1
 realtime==2.34.1
+PyJWT[crypto]==2.15.1
+cryptography==51.0.0

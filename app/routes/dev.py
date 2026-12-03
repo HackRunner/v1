@@ -1,10 +1,12 @@
 from pydantic import BaseModel
-from fastapi import APIRouter, HTTPException
-from app.supabase_client import supabase
+from fastapi import APIRouter, Depends, HTTPException
+from app.security import CurrentUser, require_roles
 from app.model import generate_mcq
 from app.utils import extract_json, validate_mcq, normalize_topic
 from app.logger import LOG_FILE, read_logs, log_entry  # add log_entry here
-router = APIRouter()
+# Every /dev route (generation, logs, feedback) is for developers only.
+developer_only = require_roles("developer")
+router = APIRouter(dependencies=[Depends(developer_only)])
 
 from app.model import generate_short_answer
 from app.utils import validate_short_answer
@@ -120,10 +122,10 @@ def regenerate(req: RegenerateRequest):
 
 
 @router.post("/bulk-generate")
-def bulk_generate(req: BulkGenerateRequest):
+def bulk_generate(req: BulkGenerateRequest, user: CurrentUser = Depends(developer_only)):
     count = min(req.count, BULK_GENERATE_MAX)
     results = []
-    from app.supabase_client import supabase  # add this
+    supabase = user.db
 
     for _ in range(count):
         if req.question_type == "mcq":
@@ -177,14 +179,14 @@ def bulk_generate(req: BulkGenerateRequest):
     return results
 
 @router.post("/generate-and-store")
-def generate_and_store(req: BulkGenerateRequest):
+def generate_and_store(req: BulkGenerateRequest, user: CurrentUser = Depends(developer_only)):
     """
     Generate MCQs and store ONLY valid ones in DB.
     """
     count = min(req.count, BULK_GENERATE_MAX)
     results = []
 
-    from app.supabase_client import supabase
+    supabase = user.db
 
     for _ in range(count):
         raw = generate_mcq(req.topic)
@@ -221,7 +223,8 @@ def generate_and_store(req: BulkGenerateRequest):
     return results
 
 @router.get("/feedback")
-def get_feedback():
+def get_feedback(user: CurrentUser = Depends(developer_only)):
+    supabase = user.db
     try:
         res = supabase.table("feedback").select("*").order("created_at", desc=True).execute()
         return res.data

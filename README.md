@@ -57,6 +57,18 @@ The UI hardcodes `http://localhost:8000`, and CORS only allows `localhost:8000` 
 4. **Student → Join Class:** enter the teacher's class code. Then use **Practice** with a topic that has saved questions, and submit answers. Questions you have already attempted aren't shown again.
 5. **Teacher:** the Students, Leaderboard, Topic Stats, Student Detail and Feedback tabs show the class's results.
 
+## Authentication and permissions
+
+`/auth/login` returns a Supabase access token. Every other API route (everything except `/auth/*`, the UI page and `/docs`) needs it as `Authorization: Bearer <token>`, and the UI sends it automatically.
+
+- **Token check:** the server verifies the token locally against the project's public signing key (`app/security.py`). It fetches the key once from Supabase's JWKS endpoint and caches it, so the check takes about 1 ms. A missing, invalid or expired token gets `401`.
+- **Who you are:** identity always comes from the verified token. A `user_id` in a request body or path must be your own id, or the request gets `403`.
+- **Roles:**
+  - Student routes: any logged-in user, acting as themselves.
+  - `/teacher/*`: teachers and developers. Class views only cover your own class, and `/teacher/student/{id}` only covers students in your class (developers can see any student).
+  - `/dev/*`: developers only.
+- **Database calls run as the logged-in user:** each request gets its own PostgREST client carrying that user's token (`app/supabase_client.py`), over a shared connection pool. Signup and login use a throwaway client each. No client is shared between users, so Supabase always sees the real user, and RLS policies (if you add them) apply per user.
+
 ## Database
 
 The app expects these tables (the code reads and writes these columns):
@@ -86,7 +98,7 @@ order by table_name, ordinal_position;
 - Short answers: an exact match (after lowercasing and stripping punctuation) is accepted at once. Otherwise `qwen2.5:7b` judges whether the answer means the same as the expected one (`grade_short_answer` in `app/model.py`), and the student sees its reason. Answers over 20 words are rejected without calling the model. If Ollama is down or takes more than 20 s, grading falls back to exact match. With Ollama stopped, the fallback still takes about 2 s, because Windows retries refused connections. A grade takes about 2 s when the previous Ollama request was also a grade, and about 9 s right after a question generation, because the prompt has to be processed again. The first call after the model has been unloaded (30 min idle) takes about 18 s.
 - The AI grader treats partial answers as wrong. For "What is a phishing attack used to steal?" (expected "Sensitive information"), "passwords" is marked incorrect.
 - In `app/model.py`, `temperature` is outside `options` in the two question generators, so Ollama ignores it there. The grader sets it correctly.
-- One Supabase client (`app/supabase_client.py`) is shared by all requests, and signing up or logging in switches it to that user's session. This works today because the tables are readable and writable with the anon key. If stricter RLS policies are added, data calls should use a client that is separate from the auth calls.
+- Sessions last 1 hour (the Supabase access token's lifetime). After that, the next action returns you to the login screen. Tokens aren't refreshed automatically.
 - **Auto-reload on Windows:** run the server in a normal terminal window, where `--reload` restarts it in about 1 s after you save a file. On Windows, uvicorn restarts its worker by sending it a Ctrl+C event, which only arrives when the server has a console of its own. If you start it with its output redirected or without a console (a background job, `Start-Process -Redirect…`, some IDE or task runners), a reload can hang. The log then says `Reloading...` and nothing else, and the old code keeps running. In that setup, drop `--reload` and restart by hand.
   - To restart: press Ctrl+C in the server window and run the start command again.
   - If port 8000 stays busy (`[Errno 10048]` on start), kill the old server and its worker:

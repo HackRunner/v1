@@ -1,10 +1,10 @@
 from typing import Literal
 import random
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.supabase_client import supabase
+from app.security import CurrentUser, ensure_self, get_current_user
 from app.model import grade_short_answer
 from app.utils import normalize_topic
 
@@ -37,24 +37,24 @@ def normalize_answer(text: str):
 # ─────────────────────────────────────────────
 
 class QuestionRequest(BaseModel):
-    user_id: str
+    user_id: str | None = None  # optional; must be the logged-in user if sent
     topic: str
     question_type: str
 
 class SubmitRequest(BaseModel):
-    user_id: str
+    user_id: str | None = None  # optional; must be the logged-in user if sent
     question_id: str
     selected_answer: str
 
 
 class FeedbackRequest(BaseModel):
-    user_id: str
+    user_id: str | None = None  # optional; must be the logged-in user if sent
     topic: str
     feedback: str
 
 
 class JoinClassRequest(BaseModel):
-    user_id: str
+    user_id: str | None = None  # optional; must be the logged-in user if sent
     class_code: str
 
 
@@ -63,7 +63,9 @@ class JoinClassRequest(BaseModel):
 # ─────────────────────────────────────────────
 
 @router.post("/question")
-def get_question(req: QuestionRequest):
+def get_question(req: QuestionRequest, user: CurrentUser = Depends(get_current_user)):
+    ensure_self(user, req.user_id)
+    supabase = user.db
     try:
         # 1. Fetch questions from DB (NO LLM)
         res = supabase.table("questions") \
@@ -78,7 +80,7 @@ def get_question(req: QuestionRequest):
         # 2. Get attempted questions (NO REPEAT)
         attempted = supabase.table("attempts") \
             .select("question_id") \
-            .eq("student_id", req.user_id) \
+            .eq("student_id", user.id) \
             .execute()
 
         attempted_ids = [a["question_id"] for a in attempted.data]
@@ -109,7 +111,9 @@ def get_question(req: QuestionRequest):
 # ─────────────────────────────────────────────
 
 @router.post("/submit")
-def submit_answer(req: SubmitRequest):
+def submit_answer(req: SubmitRequest, user: CurrentUser = Depends(get_current_user)):
+    ensure_self(user, req.user_id)
+    supabase = user.db
     try:
         q = supabase.table("questions") \
             .select("*") \
@@ -212,7 +216,7 @@ def submit_answer(req: SubmitRequest):
 
     try:
         attempt_data = {
-            "student_id": req.user_id,
+            "student_id": user.id,
             "question_id": req.question_id,
             "is_correct": is_correct
         }
@@ -244,10 +248,12 @@ def submit_answer(req: SubmitRequest):
 # ─────────────────────────────────────────────
 
 @router.post("/feedback")
-def give_feedback(req: FeedbackRequest):
+def give_feedback(req: FeedbackRequest, user: CurrentUser = Depends(get_current_user)):
+    ensure_self(user, req.user_id)
+    supabase = user.db
     try:
         supabase.table("feedback").insert({
-            "student_id": req.user_id,
+            "student_id": user.id,
             "topic": normalize_topic(req.topic),
             "feedback": req.feedback
         }).execute()
@@ -263,7 +269,9 @@ def give_feedback(req: FeedbackRequest):
 # ─────────────────────────────────────────────
 
 @router.post("/join-class")
-def join_class(req: JoinClassRequest):
+def join_class(req: JoinClassRequest, user: CurrentUser = Depends(get_current_user)):
+    ensure_self(user, req.user_id)
+    supabase = user.db
     try:
         teacher = supabase.table("users") \
             .select("id") \
@@ -278,7 +286,7 @@ def join_class(req: JoinClassRequest):
         existing = supabase.table("teacher_students") \
             .select("*") \
             .eq("teacher_id", teacher_id) \
-            .eq("student_id", req.user_id) \
+            .eq("student_id", user.id) \
             .execute()
 
         if existing.data:
@@ -286,7 +294,7 @@ def join_class(req: JoinClassRequest):
 
         supabase.table("teacher_students").insert({
             "teacher_id": teacher_id,
-            "student_id": req.user_id
+            "student_id": user.id
         }).execute()
 
         return {"message": "Joined class successfully", "teacher_id": teacher_id}
@@ -302,7 +310,9 @@ def join_class(req: JoinClassRequest):
 # ─────────────────────────────────────────────
 
 @router.get("/stats/{user_id}")
-def get_stats(user_id: str):
+def get_stats(user_id: str, user: CurrentUser = Depends(get_current_user)):
+    ensure_self(user, user_id)
+    supabase = user.db
     try:
         attempts = supabase.table("attempts") \
             .select("*") \

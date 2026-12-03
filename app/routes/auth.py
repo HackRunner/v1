@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from supabase_auth.errors import AuthApiError
 from pydantic import BaseModel
 
-from app.supabase_client import supabase
+from app.supabase_client import new_client
 
 router = APIRouter()
 
@@ -26,6 +26,10 @@ class LoginRequest(BaseModel):
 
 @router.post("/signup")
 def signup(req: SignupRequest):
+    # A client for this request only: signing up logs it in as the new user,
+    # which must never leak into other requests.
+    supabase = new_client()
+
     # Step 1: Create user in Supabase Auth
     try:
         auth_res = supabase.auth.sign_up({
@@ -76,6 +80,9 @@ def signup(req: SignupRequest):
 
 @router.post("/login")
 def login(req: LoginRequest):
+    # A client for this request only (see signup).
+    supabase = new_client()
+
     # Step 1: Authenticate credentials
     try:
         res = supabase.auth.sign_in_with_password({

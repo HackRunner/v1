@@ -1586,9 +1586,16 @@ function toast(msg, isError = false) {
 
 async function api(method, path, body) {
   const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  // The server takes identity only from this token (returned by /auth/login)
+  if (currentUser && currentUser.access_token) opts.headers['Authorization'] = 'Bearer ' + currentUser.access_token;
   if (body) opts.body = JSON.stringify(body);
   const res = await fetch(API + path, opts);
   const data = await res.json();
+  if (res.status === 401 && currentUser) {
+    // Token expired (after 1 hour) or invalid: back to the login screen
+    doLogout();
+    throw new Error(data.detail || 'Session expired, please log in again');
+  }
   if (!res.ok) throw new Error(data.detail || 'API error');
   return data;
 }

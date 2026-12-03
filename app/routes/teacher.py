@@ -1,8 +1,11 @@
-from fastapi import APIRouter, HTTPException
-from app.supabase_client import supabase
+from fastapi import APIRouter, Depends, HTTPException
+from app.security import CurrentUser, ensure_self, require_roles
 from app.utils import normalize_topic
 
 router = APIRouter()
+
+# Teacher views: teachers, and developers (whose UI also shows this tab).
+teacher_or_dev = require_roles("teacher", "developer")
 
 
 # ─────────────────────────────────────────────
@@ -10,7 +13,9 @@ router = APIRouter()
 # ─────────────────────────────────────────────
 
 @router.get("/students/{teacher_id}")
-def get_students(teacher_id: str):
+def get_students(teacher_id: str, user: CurrentUser = Depends(teacher_or_dev)):
+    ensure_self(user, teacher_id)
+    supabase = user.db
     try:
         mapping = supabase.table("teacher_students") \
             .select("student_id") \
@@ -38,7 +43,9 @@ def get_students(teacher_id: str):
 # ─────────────────────────────────────────────
 
 @router.get("/leaderboard/{teacher_id}")
-def leaderboard(teacher_id: str):
+def leaderboard(teacher_id: str, user: CurrentUser = Depends(teacher_or_dev)):
+    ensure_self(user, teacher_id)
+    supabase = user.db
     try:
         mapping = supabase.table("teacher_students") \
             .select("student_id") \
@@ -100,7 +107,17 @@ def leaderboard(teacher_id: str):
 # ─────────────────────────────────────────────
 
 @router.get("/student/{student_id}")
-def student_stats(student_id: str):
+def student_stats(student_id: str, user: CurrentUser = Depends(teacher_or_dev)):
+    supabase = user.db
+    if user.role == "teacher":
+        in_class = supabase.table("teacher_students") \
+            .select("student_id") \
+            .eq("teacher_id", user.id) \
+            .eq("student_id", student_id) \
+            .execute()
+        if not in_class.data:
+            raise HTTPException(status_code=403, detail="This student is not in your class")
+
     try:
         attempts = supabase.table("attempts") \
             .select("*") \
@@ -137,7 +154,9 @@ def student_stats(student_id: str):
 # ─────────────────────────────────────────────
 
 @router.get("/topic-stats/{teacher_id}")
-def topic_stats(teacher_id: str):
+def topic_stats(teacher_id: str, user: CurrentUser = Depends(teacher_or_dev)):
+    ensure_self(user, teacher_id)
+    supabase = user.db
     try:
         mapping = supabase.table("teacher_students") \
             .select("student_id") \
@@ -194,7 +213,8 @@ def topic_stats(teacher_id: str):
         raise HTTPException(status_code=500, detail="Failed to compute topic stats")
     
 @router.get("/feedback")
-def get_feedback():
+def get_feedback(user: CurrentUser = Depends(teacher_or_dev)):
+    supabase = user.db
     try:
         res = supabase.table("feedback").select("*").order("created_at", desc=True).execute()
         return res.data
