@@ -89,8 +89,8 @@ Return JSON in this EXACT format:
             "prompt": prompt,
             "stream": False,
             "keep_alive": OLLAMA_KEEP_ALIVE,
-            "temperature": 0.3,
             "options":{
+                "temperature": 0.3,
                 "num_predict": 300
             }
         }
@@ -153,8 +153,8 @@ Return JSON in this EXACT format:
             "prompt": prompt,
             "stream": False,
             "keep_alive": OLLAMA_KEEP_ALIVE,
-            "temperature": 0.3,
             "options": {
+                "temperature": 0.3,
                 "num_predict": 200
             }
         }
