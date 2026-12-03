@@ -892,9 +892,10 @@ function buildNav(role) {
   }
   if (tabs.length > 1) {
     nav.style.display = 'flex';
-    tabs.forEach(([id, label], i) => {
+    const opened = role === 'developer' ? 'dev' : role;   // the panel initApp shows first
+    tabs.forEach(([id, label]) => {
       const btn = document.createElement('button');
-      btn.className = 'nav-tab' + (i === 0 ? ' active' : '');
+      btn.className = 'nav-tab' + (id === opened ? ' active' : '');
       btn.textContent = label;
       btn.onclick = () => {
         document.querySelectorAll('#main-nav .nav-tab').forEach(b => b.classList.remove('active'));
