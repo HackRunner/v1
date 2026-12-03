@@ -8,7 +8,7 @@
 <link rel="preload" href="/static/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin/>
 <link rel="preload" href="/static/fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin/>
 <!-- ?v= changes with each restyle so browsers don't keep an old cached copy -->
-<link rel="stylesheet" href="/static/css/app.css?v=sea-2"/>
+<link rel="stylesheet" href="/static/css/app.css?v=sea-5"/>
 </head>
 <body>
 
@@ -23,11 +23,16 @@
       <h1 class="hero-title" id="hero-title">Learn cybersecurity by running through challenges.</h1>
       <p class="hero-sub">Each node is a security topic. Practise questions, get instant feedback from the AI grader, and track your progress with your class.</p>
       <div class="scene scene-hero" id="scene-landing" role="img"
-           aria-label="A network of six security topics: Phishing, Malware, Passwords, Firewalls, Social Engineering and Encryption, with a runner packet travelling between them">
+           aria-label="The HackRunner network: a shield at the centre, six security topics around it (Phishing, Malware, Passwords, Firewalls, Social Engineering and Encryption), and a runner packet travelling between them">
         <div class="scene-fallback"></div>
         <div class="scene-tip" aria-hidden="true"></div>
+        <div class="scene-hud" hidden>
+          <span class="scene-score" aria-live="polite">Threats blocked: <b>0</b></span>
+          <button type="button" class="scene-game-btn" aria-pressed="true">Pause game</button>
+        </div>
+        <div class="scene-tipline" role="status"></div>
       </div>
-      <p class="scene-hint">Drag to rotate · <span class="hint-hover">hover a node to see its topic</span><span class="hint-touch">tap a node to see its topic</span></p>
+      <p class="scene-hint">Drag to rotate · <span class="hint-hover">hover a node to see its topic · Ctrl + scroll to zoom</span><span class="hint-touch">tap a node to see its topic · pinch to zoom</span><span class="hint-game"> · click the coral threats to block them</span></p>
       <div class="topic-chips" id="landing-chips" aria-label="Topics"></div>
     </section>
 
@@ -110,12 +115,17 @@
         <div>
           <div class="eyebrow">Topic map</div>
           <h2 id="strip-title">Pick a topic to practise</h2>
-          <p>Drag to rotate. Click a node to load a question on that topic.</p>
+          <p>Drag to rotate. Click a node to load a question on that topic. A glowing ring means you've mastered it (70% or more over at least 3 answers); a gentle pulse means it needs practice.</p>
         </div>
         <div class="scene scene-compact" id="scene-dashboard" role="img"
-             aria-label="Topic network: Phishing, Malware, Passwords, Firewalls, Social Engineering and Encryption. The topic buttons in Practice do the same as clicking a node.">
+             aria-label="Topic network: Phishing, Malware, Passwords, Firewalls, Social Engineering and Encryption around the HackRunner shield. The topic buttons in Practice do the same as clicking a node.">
           <div class="scene-fallback"></div>
           <div class="scene-tip" aria-hidden="true"></div>
+          <div class="scene-hud" hidden>
+            <span class="scene-score" aria-live="polite">Threats blocked: <b>0</b></span>
+            <button type="button" class="scene-game-btn" aria-pressed="true">Pause game</button>
+          </div>
+          <div class="scene-tipline" role="status"></div>
         </div>
       </section>
 
@@ -431,15 +441,63 @@ let currentQuestionType = "mcq";
 /* ══════════════════════════════════════════
    TOPICS (shared by the 3D scene, its SVG fallback and the topic chips)
 ═══════════════════════════════════════════ */
+// Six topics on a ring around the HackRunner core (index 6 in HR_LINKS).
+// Colours alternate sea green and ocean blue; `soft`/`ink` are the chip colours (AA checked).
+// `tips` are shown when a threat aimed at that topic is blocked in the mini-game.
+const HR_RING = 1.55;
 const HR_TOPICS = [
-  { name: 'Phishing',           color: '#3FA98C', soft: '#DDF3EC', ink: '#1D5E4F', pos: [ 0.15,  1.35,  0.35] },
-  { name: 'Malware',            color: '#3A8FC7', soft: '#DCEBF6', ink: '#164E73', pos: [ 1.50,  0.45, -0.35] },
-  { name: 'Passwords',          color: '#3FA98C', soft: '#DDF3EC', ink: '#1D5E4F', pos: [ 1.00, -1.05,  0.55] },
-  { name: 'Firewalls',          color: '#3A8FC7', soft: '#DCEBF6', ink: '#164E73', pos: [-0.85, -1.15, -0.45] },
-  { name: 'Social Engineering', color: '#3FA98C', soft: '#DDF3EC', ink: '#1D5E4F', pos: [-1.50,  0.35,  0.50] },
-  { name: 'Encryption',         color: '#3A8FC7', soft: '#DCEBF6', ink: '#164E73', pos: [ 0.05,  0.00, -1.55] },
+  { name: 'Phishing', tips: [
+      'Hover over a link before clicking to see where it really goes, and watch for look-alike domains.',
+      'Urgent requests for passwords, payments or gift cards are a classic phishing sign, even from a familiar name.',
+      'Report suspicious emails to your IT or security team instead of just deleting them.',
+      'A real service will never ask you to confirm your password by replying to an email.',
+    ] },
+  { name: 'Malware', tips: [
+      'Keep your system and apps updated: most malware uses bugs that already have a fix.',
+      'Install software only from official app stores or the developer\'s own website.',
+      'Be wary of unexpected attachments, especially documents that ask you to enable macros.',
+      'Keep offline backups so ransomware can\'t hold your files hostage.',
+    ] },
+  { name: 'Passwords', tips: [
+      'A password manager lets every account have its own long, random password.',
+      'Length beats complexity: a passphrase of four or more random words is hard to crack.',
+      'Turn on multi-factor authentication, so a stolen password alone isn\'t enough.',
+      'Never reuse passwords: one breached site would unlock every account that shares it.',
+    ] },
+  { name: 'Firewalls', tips: [
+      'A good firewall policy is default deny: block everything, then allow only what is needed.',
+      'Keep your device\'s built-in firewall switched on, especially on public Wi-Fi.',
+      'Close ports you don\'t use: every open port is a possible way in.',
+      'Firewalls can filter outgoing traffic too, which can stop malware from contacting its server.',
+    ] },
+  { name: 'Social Engineering', tips: [
+      'Verify unexpected requests through a channel you already trust, such as a phone number you know.',
+      'Real IT support will never ask you for your password.',
+      'Don\'t let strangers follow you through a secure door (tailgating), however polite they are.',
+      'Pressure and urgency are red flags: slow down and check before you act.',
+    ] },
+  { name: 'Encryption', tips: [
+      'Check for HTTPS before typing sensitive data: it encrypts traffic between you and the site.',
+      'Turn on full-disk encryption so a lost laptop doesn\'t mean lost data.',
+      'With end-to-end encryption, only you and the recipient can read the messages.',
+      'Passwords should be stored hashed, not encrypted: hashing is one-way.',
+    ] },
+].map((t, i) => {
+  const a = Math.PI / 3 + i * Math.PI / 3;   // no node straight in front of the core
+  const sea = i % 2 === 0;
+  return {
+    ...t,
+    color: sea ? '#3FA98C' : '#3A8FC7',     // 3D node colour
+    soft: sea ? '#DDF3EC' : '#DCEBF6',      // chip background
+    ink: sea ? '#1D5E4F' : '#164E73',       // chip text
+    pos: [HR_RING * Math.cos(a), i % 2 ? -0.28 : 0.28, HR_RING * Math.sin(a)],
+  };
+});
+const HR_CORE = 6;
+const HR_LINKS = [
+  ...HR_TOPICS.map((_, i) => [i, (i + 1) % 6]),   // ring
+  ...HR_TOPICS.map((_, i) => [i, HR_CORE]),        // spokes to the core
 ];
-const HR_LINKS = [[0,1],[1,2],[2,3],[3,4],[4,0],[5,0],[5,1],[5,3],[5,4],[0,2]];
 window.HR_TOPICS = HR_TOPICS;
 window.HR_LINKS = HR_LINKS;
 
@@ -466,20 +524,29 @@ function renderTopicChips(containerId, onClick) {
 
 // Plain illustration of the same network, shown when WebGL isn't available
 function renderSceneFallbacks() {
-  const pt = t => ({ x: 200 + t.pos[0] * 80, y: 140 - t.pos[1] * 72 + t.pos[2] * 10, r: 15 + t.pos[2] * 3 });
+  const tilt = 0.42;    // same viewing angle as the 3D scene
+  const pt = p => {
+    const y = p[1] * Math.cos(tilt) - p[2] * Math.sin(tilt);
+    const z = p[1] * Math.sin(tilt) + p[2] * Math.cos(tilt);
+    return { x: 200 + p[0] * 80, y: 132 - y * 80, r: 14 + z * 2.5 };
+  };
+  const P = HR_TOPICS.map(t => pt(t.pos)).concat([{ x: 200, y: 132, r: 0 }]);
   let svg = '<svg viewBox="0 0 400 280" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">';
   HR_LINKS.forEach(([a, b]) => {
-    const p = pt(HR_TOPICS[a]), q = pt(HR_TOPICS[b]);
-    svg += `<line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="#4FAFA6" stroke-opacity="0.7" stroke-width="1.5"/>`;
+    svg += `<line x1="${P[a].x}" y1="${P[a].y}" x2="${P[b].x}" y2="${P[b].y}" stroke="#4FAFA6" stroke-opacity="0.7" stroke-width="1.5"/>`;
   });
-  HR_TOPICS.forEach(t => {
-    const p = pt(t);
-    svg += `<circle cx="${p.x}" cy="${p.y}" r="${p.r + 9}" fill="${t.color}" fill-opacity="0.35"/>`;
+  svg += '<circle cx="200" cy="132" r="40" fill="#5CE1E6" fill-opacity="0.25"/>';
+  svg += '<path d="M200 106 q14 5 26 5 v21 q-2 21 -26 32 q-24 -11 -26 -32 v-21 q12 0 26 -5z" fill="#1E6F9F"/>';
+  svg += '<path d="M200 116 q8 3 15 3 v13 q-1 12 -15 19 q-14 -7 -15 -19 v-13 q7 0 15 -3z" fill="#5CC8C0"/>';
+  HR_TOPICS.forEach((t, i) => {
+    const p = P[i];
+    svg += `<circle cx="${p.x}" cy="${p.y}" r="${p.r + 9}" fill="${t.color}" fill-opacity="0.25"/>`;
     svg += `<circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="${t.color}" stroke="#FFFFFF" stroke-width="2"/>`;
-    svg += `<text x="${p.x}" y="${p.y + p.r + 16}" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#0F3B4C">${escapeHtml(t.name)}</text>`;
+    svg += `<text x="${p.x}" y="${p.y + p.r + 15}" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#0F3B4C" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">${escapeHtml(t.name)}</text>`;
   });
-  const a = pt(HR_TOPICS[0]), b = pt(HR_TOPICS[1]);
-  svg += `<circle cx="${(a.x + b.x) / 2 + 6}" cy="${(a.y + b.y) / 2 - 6}" r="5" fill="#1E6F9F"/></svg>`;
+  const a = P[1], b = P[2];
+  svg += `<circle cx="${(a.x + b.x) / 2}" cy="${(a.y + b.y) / 2}" r="5" fill="#5CE1E6" stroke="#1E6F9F" stroke-width="1.5"/>`;
+  svg += '<text x="200" y="183" text-anchor="middle" font-family="Space Grotesk, Inter, sans-serif" font-size="13" font-weight="700" fill="#0F3B4C" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">HackRunner</text></svg>';  // drawn last so nodes never cover it
   document.querySelectorAll('.scene-fallback').forEach(el => { el.innerHTML = svg; });
 }
 
@@ -490,8 +557,37 @@ let sceneWhere = 'landing';
 function mountScene(where) {
   sceneWhere = where;
   if (!window.hrScene) return;   // not loaded yet, or no WebGL: the SVG fallback is showing
-  if (where === 'landing') window.hrScene.mount(document.getElementById('scene-landing'), { onPick: landingPick });
-  else window.hrScene.mount(document.getElementById('scene-dashboard'), { onPick: practiseTopic });
+  if (where === 'landing') {
+    window.hrScene.mount(document.getElementById('scene-landing'), { onPick: landingPick });
+    window.hrScene.setProgress(null);   // logged out: no progress shown
+  } else {
+    window.hrScene.mount(document.getElementById('scene-dashboard'), { onPick: practiseTopic });
+    loadTopicProgress();
+  }
+}
+
+// Mastery rings and "X questions available" come from the student's real attempts
+async function loadTopicProgress() {
+  if (!window.hrScene || !currentUser) return;
+  let data;
+  try {
+    data = await api('GET', '/student/topic-progress');
+  } catch (e) {
+    return;   // the map just shows no progress
+  }
+  if (!currentUser || sceneWhere !== 'dashboard') return;   // logged out while loading
+  const progress = {};
+  HR_TOPICS.forEach(t => {
+    // Same topic matching as Practice (stored topic contains the node's name)
+    const key = t.name.toLowerCase();
+    const p = { questions: 0, unseen: 0, attempts: 0, correct: 0 };
+    Object.entries(data).forEach(([topic, v]) => {
+      if (topic.includes(key)) Object.keys(p).forEach(k => { p[k] += v[k]; });
+    });
+    p.accuracy = p.attempts ? Math.round(p.correct / p.attempts * 100) : 0;
+    progress[t.name] = p;
+  });
+  window.hrScene.setProgress(progress);
 }
 window.addEventListener('hrscene-ready', () => mountScene(sceneWhere));
 
@@ -1066,6 +1162,7 @@ async function submitAnswer(e) {
     }
     expEl.classList.add('show');
     btn.style.display = 'none';
+    loadTopicProgress();
     toast(data.correct ? '✓ Correct!' : `✗ Wrong. Correct: ${data.correct_answer}`, !data.correct);
   } catch(err) {
     btn.disabled = false;
@@ -1372,7 +1469,7 @@ document.getElementById('login-overlay').addEventListener('click', function(e) {
 
 <!-- 3D topic network (three.js 0.187.0, served locally). Without WebGL the SVG fallback stays. -->
 <script type="module">
-  import { createTopicScene } from '/static/js/topic-scene.js';
+  import { createTopicScene } from '/static/js/topic-scene.js?v=core-3';
   const scene = createTopicScene(window.HR_TOPICS, window.HR_LINKS);
   if (scene) {
     window.hrScene = scene;

@@ -350,3 +350,49 @@ def get_stats(user_id: str, user: CurrentUser = Depends(get_current_user)):
 
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to fetch stats")
+
+
+# ─────────────────────────────────────────────
+# 🗺️ Topic progress (for the 3D topic map)
+# ─────────────────────────────────────────────
+
+@router.get("/topic-progress")
+def topic_progress(user: CurrentUser = Depends(get_current_user)):
+    """
+    Per stored topic, for the logged-in user: questions in the bank, questions not
+    yet attempted (what Practice can still serve), attempts and correct answers.
+    Only typed questions count, because untyped rows are never served.
+    """
+    supabase = user.db
+    try:
+        questions = supabase.table("questions").select("id,topic,type").execute().data
+        attempts = supabase.table("attempts") \
+            .select("question_id,is_correct") \
+            .eq("student_id", user.id) \
+            .execute().data
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to fetch topic progress")
+
+    topic_of = {}
+    progress = {}
+    for q in questions:
+        topic = normalize_topic(q.get("topic"))
+        if not topic or q.get("type") not in ("mcq", "short_answer"):
+            continue
+        topic_of[q["id"]] = topic
+        entry = progress.setdefault(topic, {"questions": 0, "unseen": 0, "attempts": 0, "correct": 0})
+        entry["questions"] += 1
+
+    attempted = set()
+    for a in attempts:
+        attempted.add(a["question_id"])
+        topic = topic_of.get(a["question_id"])
+        if topic:
+            progress[topic]["attempts"] += 1
+            progress[topic]["correct"] += 1 if a["is_correct"] else 0
+
+    for qid, topic in topic_of.items():
+        if qid not in attempted:
+            progress[topic]["unseen"] += 1
+
+    return progress

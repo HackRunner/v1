@@ -145,7 +145,7 @@ a { color: var(--blue); }
   border: 1px solid var(--glass-line);
 }
 .scene-hero { height: clamp(300px, 46vh, 400px); box-shadow: var(--shadow); }
-.scene-compact { height: 210px; }
+.scene-compact { height: 260px; }
 .scene canvas {
   position: absolute; inset: 0; width: 100% !important; height: 100% !important;
   display: block; touch-action: pan-y; cursor: grab; z-index: 1;
@@ -501,6 +501,36 @@ a { color: var(--blue); }
 
 @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
 
+/* ── 3D scene HUD: mini-game score, toggle and security tip ── */
+.scene-hud {
+  position: absolute; z-index: 3; top: 10px; left: 10px; right: 10px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  pointer-events: none;
+}
+.scene-hud[hidden] { display: none; }
+.scene-score, .scene-game-btn {
+  pointer-events: auto; font-size: 12px; font-weight: 600; line-height: 1.2;
+  border-radius: 999px; padding: 5px 10px; white-space: nowrap;
+  background: var(--glass-strong); border: 1px solid var(--glass-line); box-shadow: var(--shadow-sm);
+}
+.scene-score { color: var(--heading); }
+.scene-score b { color: var(--sea-ink); }
+.scene-game-btn { color: var(--blue); cursor: pointer; }
+.scene-game-btn:hover { background: #FFFFFF; color: var(--blue-hover); }
+.scene-tipline {
+  position: absolute; z-index: 3; left: 50%; bottom: 10px; width: max-content; max-width: calc(100% - 20px);
+  transform: translate(-50%, 6px);
+  background: var(--glass-strong); border: 1px solid var(--glass-line); border-left: 3px solid var(--sea);
+  border-radius: 10px; box-shadow: var(--shadow); padding: 6px 12px;
+  font-size: 13px; line-height: 1.4; color: var(--text);
+  opacity: 0; pointer-events: none; transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
+}
+.scene-tipline.show { opacity: 1; transform: translate(-50%, 0); }
+.scene:not(.game-on) + .scene-hint .hint-game { display: none; }
+@media (max-width: 700px) {
+  .scene-tipline { font-size: 12px; }
+}
+
 /* ── Responsive ── */
 @media (max-width: 960px) {
   .landing-inner { grid-template-columns: 1fr; gap: 24px; padding: 24px 20px 40px; }
@@ -523,7 +553,7 @@ a { color: var(--blue); }
   .brand-name { font-size: 18px; }
   .page-title { font-size: 24px; }
   .scene-strip { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
-  .scene-compact { height: 200px; }
+  .scene-compact { height: 240px; }
   .card { padding: 18px; }
   .mcq-card { padding: 20px; }
   .mcq-question { font-size: 18px; }
