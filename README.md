@@ -122,7 +122,7 @@ kill $(lsof -ti tcp:8000)
 2. **Developer → Bulk generate:** pick a topic, a count (up to 20) and a question type. Expect roughly 10–30 s per question and some rejections; Stats and Rejected show the reasons.
 3. **Teacher:** your class code is shown at the top of the dashboard. Copy it with the **Copy** button and share it with your students.
 4. **Student → Join class:** enter the code. Then practise in **Practice**, either by typing a topic or by clicking a node in the 3D network. Questions you have already answered aren't shown again.
-5. **Teacher:** the Students, Leaderboard, Topic stats, Student detail and Feedback tabs show the class's results. Click a student (or choose one under Student detail) to see their attempts and accuracy.
+5. **Teacher:** the Students, Leaderboard, Topic stats, Student detail and Feedback tabs show the class's results. Each tab loads by itself when opened; **↻ Refresh** reloads it. Click a student (or choose one under Student detail) to see their attempts and accuracy.
 
 ### Auth in short
 

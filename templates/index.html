@@ -247,47 +247,23 @@
       </div>
 
       <div id="teacher-students" class="teacher-sub sub-panel">
-        <div class="card">
-          <div class="form-group" style="margin-bottom:0">
-            <label class="form-label" for="t-id-students">Your teacher ID</label>
-            <div class="input-row">
-              <input class="form-input" id="t-id-students" placeholder="teacher user_id"/>
-              <button class="btn btn-secondary btn-sm" onclick="loadStudents()">Load</button>
-            </div>
-          </div>
-        </div>
+        <div class="toolbar"><button class="btn btn-secondary btn-sm" onclick="refreshTeacherTab('students')" aria-label="Refresh students">↻ Refresh</button></div>
         <div id="students-list">
-          <div class="empty-state"><div class="empty-icon" aria-hidden="true">👥</div><div class="empty-text">Enter your teacher ID to load students</div></div>
+          <div class="empty-state"><div class="empty-icon" aria-hidden="true">👥</div><div class="empty-text">Loading your students…</div></div>
         </div>
       </div>
 
       <div id="teacher-leaderboard" class="teacher-sub sub-panel" style="display:none">
-        <div class="card">
-          <div class="form-group" style="margin-bottom:0">
-            <label class="form-label" for="t-id-lb">Your teacher ID</label>
-            <div class="input-row">
-              <input class="form-input" id="t-id-lb" placeholder="teacher user_id"/>
-              <button class="btn btn-secondary btn-sm" onclick="loadLeaderboard()">Load</button>
-            </div>
-          </div>
-        </div>
+        <div class="toolbar"><button class="btn btn-secondary btn-sm" onclick="refreshTeacherTab('leaderboard')" aria-label="Refresh the leaderboard">↻ Refresh</button></div>
         <div id="lb-list">
-          <div class="empty-state"><div class="empty-icon" aria-hidden="true">🏆</div><div class="empty-text">Enter your teacher ID to load the leaderboard</div></div>
+          <div class="empty-state"><div class="empty-icon" aria-hidden="true">🏆</div><div class="empty-text">Loading the leaderboard…</div></div>
         </div>
       </div>
 
       <div id="teacher-topics" class="teacher-sub sub-panel" style="display:none">
-        <div class="card">
-          <div class="form-group" style="margin-bottom:0">
-            <label class="form-label" for="t-id-topics">Your teacher ID</label>
-            <div class="input-row">
-              <input class="form-input" id="t-id-topics" placeholder="teacher user_id"/>
-              <button class="btn btn-secondary btn-sm" onclick="loadTopics()">Load</button>
-            </div>
-          </div>
-        </div>
+        <div class="toolbar"><button class="btn btn-secondary btn-sm" onclick="refreshTeacherTab('topics')" aria-label="Refresh topic stats">↻ Refresh</button></div>
         <div id="topics-list">
-          <div class="empty-state"><div class="empty-icon" aria-hidden="true">📚</div><div class="empty-text">Enter your teacher ID to load topic stats</div></div>
+          <div class="empty-state"><div class="empty-icon" aria-hidden="true">📚</div><div class="empty-text">Loading topic stats…</div></div>
         </div>
       </div>
 
@@ -935,7 +911,6 @@ function initApp() {
   if (currentUser.user_id) {
     ['stats-uid','join-uid','fb-uid'].forEach(id => { const el = document.getElementById(id); if (el) el.value = currentUser.user_id; });
     if (currentUser.role === 'teacher') {
-      ['t-id-students','t-id-lb','t-id-topics'].forEach(id => { const el = document.getElementById(id); if (el) el.value = currentUser.user_id; });
       if (currentUser.class_code) {
         document.getElementById('t-class-code').textContent = currentUser.class_code;
         document.getElementById('t-class-code-box').style.display = 'flex';
@@ -952,11 +927,10 @@ function initApp() {
       loadDevStats().then(finishTabLoad).catch(finishTabLoad);
     }
     if (currentUser.role === 'teacher' && currentUser.user_id) {
-      const tid = currentUser.user_id;
       const listEl = document.getElementById('students-list');
       if (listEl) listEl.innerHTML = skeletonList(3);
       startTabLoad();
-      loadStudents(tid).then(finishTabLoad).catch(finishTabLoad);
+      loadStudents().then(finishTabLoad).catch(finishTabLoad);
     }
   }, 600);
 }
@@ -1082,7 +1056,7 @@ function teacherTab(tab) {
     if (listEl.querySelector('.empty-state')) {
       listEl.innerHTML = skeletonList(3);
       startTabLoad();
-      loadStudents(tid).then(finishTabLoad).catch(finishTabLoad);
+      loadStudents().then(finishTabLoad).catch(finishTabLoad);
     }
   }
   if (tab === 'leaderboard' && tid) {
@@ -1090,7 +1064,7 @@ function teacherTab(tab) {
     if (lbEl.querySelector('.empty-state')) {
       lbEl.innerHTML = skeletonList(4);
       startTabLoad();
-      loadLeaderboard(tid).then(finishTabLoad).catch(finishTabLoad);
+      loadLeaderboard().then(finishTabLoad).catch(finishTabLoad);
     }
   }
   if (tab === 'topics' && tid) {
@@ -1098,7 +1072,7 @@ function teacherTab(tab) {
     if (tEl.querySelector('.empty-state')) {
       tEl.innerHTML = skeletonList(3);
       startTabLoad();
-      loadTopics(tid).then(finishTabLoad).catch(finishTabLoad);
+      loadTopics().then(finishTabLoad).catch(finishTabLoad);
     }
   }
 }
@@ -1315,13 +1289,27 @@ function emptyState(icon, text) {
   return `<div class="empty-state"><div class="empty-icon" aria-hidden="true">${icon}</div><div class="empty-text">${escapeHtml(text)}</div></div>`;
 }
 
-async function loadStudents(autoTid) {
-  const tid = autoTid || document.getElementById('t-id-students').value.trim();
-  if (!tid) { toast('Enter teacher ID', true); return; }
+// Students, Leaderboard and Topic stats always load for the signed-in teacher
+// (the server also refuses any other teacher id)
+function refreshTeacherTab(tab) {
+  if (!currentUser?.user_id) return;
+  const [listId, rows, load] = {
+    students: ['students-list', 3, loadStudents],
+    leaderboard: ['lb-list', 4, loadLeaderboard],
+    topics: ['topics-list', 3, loadTopics],
+  }[tab];
+  document.getElementById(listId).innerHTML = skeletonList(rows);
+  startTabLoad();
+  load().then(finishTabLoad).catch(finishTabLoad);
+}
+
+async function loadStudents() {
+  const tid = currentUser?.user_id;
+  if (!tid) return;
   const el = document.getElementById('students-list');
   try {
     const data = await api('GET', `/teacher/students/${tid}`);
-    if (tid === currentUser?.user_id) teacherStudents = Promise.resolve(data);
+    teacherStudents = Promise.resolve(data);   // the Student detail list uses the same data
     if (!data.length) { el.innerHTML = emptyState('👥', noStudentsText()); return; }
     let html = `<div class="data-table"><div class="table-head cols-3"><div>Name</div><div>Email</div><div></div></div>`;
     data.forEach((s,i) => {
@@ -1338,9 +1326,9 @@ async function loadStudents(autoTid) {
   }
 }
 
-async function loadLeaderboard(autoTid) {
-  const tid = autoTid || document.getElementById('t-id-lb').value.trim();
-  if (!tid) { toast('Enter teacher ID', true); return; }
+async function loadLeaderboard() {
+  const tid = currentUser?.user_id;
+  if (!tid) return;
   const el = document.getElementById('lb-list');
   try {
     const data = await api('GET', `/teacher/leaderboard/${tid}`);
@@ -1365,9 +1353,9 @@ async function loadLeaderboard(autoTid) {
   }
 }
 
-async function loadTopics(autoTid) {
-  const tid = autoTid || document.getElementById('t-id-topics').value.trim();
-  if (!tid) { toast('Enter teacher ID', true); return; }
+async function loadTopics() {
+  const tid = currentUser?.user_id;
+  if (!tid) return;
   const el = document.getElementById('topics-list');
   try {
     const data = await api('GET', `/teacher/topic-stats/${tid}`);
