@@ -194,6 +194,9 @@ def generate_and_store(req: BulkGenerateRequest):
         if is_valid:
             try:
                 supabase.table("questions").insert({
+                    # This route only generates MCQs; without "type" the
+                    # student route (which filters on type) never serves them.
+                    "type": "mcq",
                     "topic": req.topic.lower(),
                     "question": parsed.get("question"),
                     "options": parsed.get("options"),
