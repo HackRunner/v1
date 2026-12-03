@@ -3,7 +3,7 @@
 A cybersecurity learning and assessment platform. Developers generate beginner MCQ and short-answer questions with a local LLM. Students practise on them and join a teacher's class. Teachers see their students' results.
 
 - **Backend:** FastAPI (`app/main.py`, routes in `app/routes/`: `auth`, `student`, `teacher`, `dev`)
-- **UI:** a single page, `templates/index.html`, served at `/`. It calls the API at `http://localhost:8000`. Its styles, fonts and the 3D topic network (`static/js/topic-scene.js`, using three.js 0.187.0 saved in `static/vendor/`) are served locally from `/static`, so the page works offline. The 3D scene falls back to a still drawing without WebGL and stays still when the OS asks for reduced motion.
+- **UI:** a single page, `templates/index.html`, served at `/`. It calls the API on the same address it was opened from (`http://localhost:8000` or `http://127.0.0.1:8000`). Its styles, fonts and the 3D topic network (`static/js/topic-scene.js`, using three.js 0.187.0 saved in `static/vendor/`) are served locally from `/static`, so the page works offline. The 3D scene falls back to a still drawing without WebGL and stays still when the OS asks for reduced motion.
 - **Data and auth:** Supabase (`app/supabase_client.py`)
 - **Question generation:** Ollama running `qwen2.5:7b` at `http://localhost:11434` (`app/model.py`)
 
@@ -43,11 +43,11 @@ Run from the repo root, because the app writes `logs/mcq_logs.jsonl` relative to
 .\.venv\Scripts\uvicorn app.main:app --reload --port 8000
 ```
 
-- UI: http://localhost:8000/
-- API docs: http://localhost:8000/docs
+- UI: http://127.0.0.1:8000/ (`localhost` also works but is slower on Windows: it tries IPv6 first, and the server listens on IPv4 only; logging in took about 9 s there against 2 s on 127.0.0.1)
+- API docs: http://127.0.0.1:8000/docs
 - Check that Ollama is up: `Invoke-RestMethod http://localhost:11434/api/tags`
 
-The UI hardcodes `http://localhost:8000`, and CORS only allows `localhost:8000` and `127.0.0.1:8000`, so keep port 8000.
+The UI calls the server it was loaded from, so open it through the server (not as a file). CORS only allows `localhost:8000` and `127.0.0.1:8000`, so keep port 8000. Supabase limits sign-ins per IP address; if many logins happen in a few minutes (for example from test scripts), login answers "Too many login attempts" for a few minutes.
 
 ## How to use it
 

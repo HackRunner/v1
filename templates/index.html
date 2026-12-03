@@ -418,7 +418,9 @@
 <div class="toast" id="toast" role="status" aria-live="polite"><div class="toast-content"><span class="toast-icon" id="toast-icon"></span><span id="toast-msg"></span></div></div>
 
 <script>
-const API = 'http://localhost:8000';
+// Same origin as the page (localhost or 127.0.0.1, whichever was opened), so requests
+// aren't cross-origin; opened as a file, fall back to the default local server.
+const API = location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:8000';
 let currentUser = null;
 let currentQuestionId = null;
 let currentAnswered = false;
@@ -542,8 +544,19 @@ async function api(method, path, body) {
   // The server takes identity only from this token (returned by /auth/login)
   if (currentUser && currentUser.access_token) opts.headers['Authorization'] = 'Bearer ' + currentUser.access_token;
   if (body) opts.body = JSON.stringify(body);
-  const res = await fetch(API + path, opts);
-  const data = await res.json();
+  let res;
+  try {
+    res = await fetch(API + path, opts);
+  } catch (e) {
+    // Server not running, or restarting after a code change
+    throw new Error("Can't reach the HackRunner server. If it was restarting, try again in a few seconds.");
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch (e) {
+    data = { detail: `Server error (HTTP ${res.status})` };
+  }
   if (res.status === 401 && currentUser) {
     // Token expired (after 1 hour) or invalid: back to the login screen
     doLogout();

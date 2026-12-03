@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 # supabase>=2.x raises supabase_auth errors; the old standalone `gotrue` package
 # defines a different AuthApiError class, so catching that one never matched.
-from supabase_auth.errors import AuthApiError
+from supabase_auth.errors import AuthApiError, AuthError
 from pydantic import BaseModel
 
 from app.supabase_client import new_client
@@ -90,8 +90,19 @@ def login(req: LoginRequest):
             "password": req.password
         })
     except AuthApiError as e:
-        # Credential failure — correct to return 401
+        # Only a real credentials failure is "invalid credentials". Supabase also
+        # rate-limits sign-ins per IP (429); reporting that as a wrong password
+        # sends people hunting for a typo that isn't there.
+        if e.status == 429 or e.code == "over_request_rate_limit":
+            raise HTTPException(status_code=429, detail="Too many login attempts from this network. Wait a few minutes, then try again.")
+        if e.code == "email_not_confirmed":
+            raise HTTPException(status_code=403, detail="Email confirmation required")
+        if e.status >= 500:
+            raise HTTPException(status_code=503, detail="The login service is not responding. Try again in a moment.")
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    except AuthError:
+        # Network problem between this server and Supabase Auth (retryable)
+        raise HTTPException(status_code=503, detail="The login service is not responding. Try again in a moment.")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))  # temporarily
 
