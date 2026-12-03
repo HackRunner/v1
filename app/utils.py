@@ -21,6 +21,23 @@ def normalize_topic(topic) -> str:
     return " ".join(str(topic or "").lower().split())
 
 
+def _content_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if w not in STOP_WORDS}
+
+
+def answer_only_repeats_question(question: str, reference: str, answer: str) -> bool:
+    """
+    True if every meaningful word of the answer already appears in the question
+    (e.g. "phishing" for "What is a common method used in phishing attacks?").
+    Such an answer adds nothing. Not applied when the reference answer is itself
+    in the question (either/or questions like "HTTP or HTTPS?").
+    """
+    a = _content_words(answer)
+    q = _content_words(question)
+    r = _content_words(reference)
+    return bool(a) and a <= q and not (r and r <= q)
+
+
 def extract_json(text: str):
     
     try:
@@ -237,6 +254,28 @@ def has_multiple_correct_options(data):
     return False
 
 
+# Wording that invites many valid answers ("What is a common method ...?").
+# Short-answer questions need one clear answer, so these are rejected.
+OPEN_ENDED_PATTERNS = [
+    r"\ba common\b",
+    r"\ban? (?:typical|possible|good|popular|frequent)\b",
+    r"\ban? example\b",
+    r"\bone (?:way|method|example|sign|type|reason|of the)\b",
+    r"\ban?(?:other)? way to\b",
+    r"\ba type of\b",
+    r"\ba kind of\b",
+    r"\bname (?:a|an|one|any)\b",
+    r"\bgive (?:a|an|one)\b",
+    r"\bwhat are some\b",
+    r"\bsome (?:ways?|methods?|examples?|signs?)\b",
+]
+
+
+def is_open_ended_question(question: str) -> bool:
+    q = str(question or "").lower()
+    return any(re.search(p, q) for p in OPEN_ENDED_PATTERNS)
+
+
 def validate_short_answer(data):
     if data is None:
         return False, "invalid_json"
@@ -262,6 +301,9 @@ def validate_short_answer(data):
 
     if len(data["question"].split()) < 5:
         return False, "low_quality_question"
+
+    if is_open_ended_question(data["question"]):
+        return False, "open_ended_question"
 
     if answer_words > 8:
         return False, "Answer too long"

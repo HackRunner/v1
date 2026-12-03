@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from app.security import CurrentUser, ensure_self, get_current_user
 from app.model import grade_short_answer
-from app.utils import normalize_topic
+from app.utils import answer_only_repeats_question, normalize_topic
 
 router = APIRouter()
 
@@ -188,7 +188,15 @@ def submit_answer(req: SubmitRequest, user: CurrentUser = Depends(get_current_us
                 "are not accepted. Keep it short."
             )
 
-        # 3. Semantic grading with the local model.
+        # 3. Answers that only repeat the question's words are not answers.
+        elif answer_only_repeats_question(question["question"], correct_answer, req.selected_answer):
+            graded_by = "repeats_question"
+            grading_reason = (
+                "Your answer only repeats words from the question, "
+                "so it doesn't answer it."
+            )
+
+        # 4. Semantic grading with the local model.
         else:
             verdict = grade_short_answer(
                 question["question"],
