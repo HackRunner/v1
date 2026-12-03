@@ -24,13 +24,89 @@ OLLAMA_KEEP_ALIVE = "30m"
 
 GRADER_TIMEOUT_SECONDS = 20
 
-def generate_mcq(topic: str):
+# ── Question variety ──────────────────────────────────────────────────────────
+# Each generation focuses on one subtopic, rotating per topic and question type,
+# so repeated generation on a topic doesn't keep producing the same question.
+TOPIC_SUBTOPICS = {
+    "phishing": [
+        "spear phishing", "whaling", "smishing (SMS phishing)", "vishing (voice phishing)",
+        "spoofed sender addresses", "malicious links and look-alike URLs",
+        "reporting a phishing email", "email authentication (SPF, DKIM, DMARC)",
+    ],
+    "malware": [
+        "viruses", "worms", "trojans", "ransomware", "spyware", "keyloggers",
+        "botnets", "antivirus software", "sandboxing", "how malware spreads",
+    ],
+    "passwords": [
+        "password hashing", "salting", "password managers", "multi-factor authentication (MFA)",
+        "brute-force attacks", "dictionary attacks", "password reuse and credential stuffing",
+        "passphrases and password length",
+    ],
+    "firewalls": [
+        "packet filtering", "stateful inspection", "firewall rules and default deny",
+        "ports and protocols", "web application firewalls (WAF)",
+        "host-based versus network firewalls", "next-generation firewalls", "DMZ (demilitarised zone)",
+    ],
+    "social engineering": [
+        "pretexting", "baiting", "tailgating", "vishing", "smishing", "quid pro quo",
+        "impersonating IT support", "urgency and pressure tactics", "dumpster diving",
+    ],
+    "encryption": [
+        "symmetric encryption", "asymmetric encryption", "AES", "public and private keys",
+        "hashing versus encryption", "TLS and HTTPS", "end-to-end encryption",
+        "digital signatures", "encryption at rest",
+    ],
+}
+GENERIC_ANGLES = [
+    "a key definition", "a specific attack technique", "a specific defence or tool",
+    "a best practice for users", "a well-known standard or protocol",
+    "a warning sign to recognise", "what to do in one specific situation",
+]
+_angle_cycles = {}
+
+
+def next_subtopic(topic: str, kind: str) -> str:
+    key = (" ".join(str(topic).lower().split()), kind)
+    if key not in _angle_cycles:
+        angles = TOPIC_SUBTOPICS.get(key[0], GENERIC_ANGLES)
+        _angle_cycles[key] = itertools.cycle(random.sample(angles, len(angles)))
+    return next(_angle_cycles[key])
+
+
+def _avoid_block(avoid):
+    """Recent questions on this topic that the model must not repeat."""
+    if not avoid:
+        return ""
+    listed = "\n".join(f"- {q}" for q in list(avoid)[-15:])
+    return f"\nDo NOT repeat or reword any of these existing questions:\n{listed}\n"
+
+
+def _ollama(prompt: str, temperature: float, num_predict: int, json_format: bool = False, timeout=None):
+    body = {
+        "model": MODEL_NAME,
+        "prompt": prompt,
+        "stream": False,
+        "keep_alive": OLLAMA_KEEP_ALIVE,
+        "options": {"temperature": temperature, "num_predict": num_predict},
+    }
+    if json_format:
+        body["format"] = "json"
+    response = requests.post(OLLAMA_URL, json=body, timeout=timeout)
+    data = response.json()
+    if "response" not in data:
+        raise Exception(f"Ollama error: {data}")
+    return data["response"]
+
+
+def generate_mcq(topic: str, avoid=None):
+    subtopic = next_subtopic(topic, "mcq")
 
     prompt = f"""
 You are an AI system that generates high-quality beginner cybersecurity assessment questions.
 
 TASK:
 Generate EXACTLY 1 beginner-level multiple-choice cybersecurity question on the topic: "{topic}"
+Focus the question on this subtopic: {subtopic}
 
 QUESTION REQUIREMENTS:
 - Educational and beginner friendly
@@ -40,7 +116,9 @@ QUESTION REQUIREMENTS:
 - No ambiguous wording
 - No partially correct options
 - Only ONE correct answer
-
+- Ask about the subtopic specifically. Do NOT ask a generic question such as
+  "What is the primary purpose of {topic}?" or "Which is an example of {topic}?"
+{_avoid_block(avoid)}
 OPTION REQUIREMENTS:
 - EXACTLY 4 options
 - Labels must be A, B, C, D
@@ -83,45 +161,18 @@ Return JSON in this EXACT format:
   "explanation": "Brief explanation"
 }}
 """
-
-    response = requests.post(
-        OLLAMA_URL,
-        json={
-            "model": MODEL_NAME,
-            "prompt": prompt,
-            "stream": False,
-            "keep_alive": OLLAMA_KEEP_ALIVE,
-            "options":{
-                "temperature": 0.3,
-                "num_predict": 300
-            }
-        }
-    )
-
-    data = response.json()
-    return data["response"]
-
-# Short-answer requests rotate through these angles, so repeated generation on
-# a topic doesn't keep returning the same question. Each angle has one clear answer.
-SHORT_ANSWER_FOCUSES = [
-    "the name of a specific attack variant or technique, given how it is carried out "
-    "(for example by SMS, by voice, or aimed at one specific person)",
-    "what a specific acronym related to the topic stands for",
-    "the specific purpose of one particular defence or tool",
-    "the name of a specific technology or standard that defends against it",
-    "the specific action a user should take in one given situation",
-]
-_focus_cycle = itertools.cycle(random.sample(SHORT_ANSWER_FOCUSES, len(SHORT_ANSWER_FOCUSES)))
+    return _ollama(prompt, temperature=0.3, num_predict=300)
 
 
-def generate_short_answer(topic: str):
-    focus = next(_focus_cycle)
+def generate_short_answer(topic: str, avoid=None):
+    subtopic = next_subtopic(topic, "short_answer")
 
     prompt = f"""
 You are an AI system that generates high-quality beginner cybersecurity assessment questions.
 
 TASK:
 Generate EXACTLY 1 beginner-level short-answer cybersecurity question on the topic: "{topic}"
+Focus the question on this subtopic: {subtopic}
 
 QUESTION REQUIREMENTS:
 - Educational and beginner friendly
@@ -130,12 +181,14 @@ QUESTION REQUIREMENTS:
 - No ambiguity
 - No trick questions
 - The question must have exactly ONE clear, specific correct answer, such as a
-  definition, a name, what an acronym stands for, or the specific purpose of something
+  definition, a name, or the specific purpose of something
 - Do NOT ask open-ended questions that have many valid answers. Never use wording like
   "a common", "an example of", "one way to", "one of the", "a type of", "name a",
   "give an example" or "what are some"
-- Focus this question on: {focus}
-
+- Only ask what an acronym stands for if it is a real, widely used acronym (such as
+  AES, MFA, VPN or TLS). Never treat an ordinary word (such as Trojan, salt or phish)
+  as an acronym, and never invent an expansion.
+{_avoid_block(avoid)}
 ANSWER REQUIREMENTS:
 - Maximum 8 words
 - Must be factually correct
@@ -168,27 +221,80 @@ Return JSON in this EXACT format:
   "explanation": "Brief explanation"
 }}
 """
-    response = requests.post(
-        OLLAMA_URL,
-        json={
-            "model": MODEL_NAME,
-            "prompt": prompt,
-            "stream": False,
-            "keep_alive": OLLAMA_KEEP_ALIVE,
-            "options": {
-                "temperature": 0.3,
-                "num_predict": 200
-            }
-        }
-    )
-
-    data = response.json()
+    return _ollama(prompt, temperature=0.3, num_predict=200)
 
 
-    if "response" not in data:
-        raise Exception(f"Ollama error: {data}")
+# ── Second check: the model verifies its own question and answer ─────────────
+VERIFY_TIMEOUT_SECONDS = 60
 
-    return data["response"]
+
+def verify_question(data: dict):
+    """
+    Ask the model, in a separate call at temperature 0, to answer the generated
+    question itself and check the stored answer. Returns (ok, problem):
+    ok is False if the check disagrees, finds a problem, or can't run.
+    """
+    if data.get("type") == "mcq":
+        options = "\n".join(str(o) for o in data.get("options") or [])
+        prompt = f"""
+You are a strict fact-checker reviewing a multiple-choice question for a beginner cybersecurity course.
+Someone else wrote it; it may contain mistakes.
+
+QUESTION: {json.dumps(str(data.get("question", "")))}
+OPTIONS:
+{options}
+MARKED CORRECT OPTION: {json.dumps(str(data.get("correct_answer", "")))}
+
+Steps:
+1. Answer the question yourself: pick the one option you believe is correct, from your own knowledge.
+2. Check that exactly one option is correct and the others are clearly wrong.
+3. Check that the question is about something real and makes sense.
+
+Return ONLY JSON:
+{{"your_choice": "A, B, C or D", "exactly_one_correct": true or false, "question_makes_sense": true or false, "problem": "empty if none, otherwise one short sentence"}}
+"""
+    else:
+        prompt = f"""
+You are a strict fact-checker reviewing a short-answer question for a beginner cybersecurity course.
+Someone else wrote it; it may contain mistakes.
+
+QUESTION: {json.dumps(str(data.get("question", "")))}
+PROPOSED ANSWER: {json.dumps(str(data.get("answer", "")))}
+
+Steps:
+1. Answer the question yourself in a few words, from your own knowledge.
+2. Check that the question is about something real and makes sense. For example, a
+   question asking what an ordinary word (such as Trojan, salt or phish) "stands for",
+   as if it were an acronym, does not make sense.
+3. Would a fair teacher mark the proposed answer correct if a student wrote it?
+   A fair teacher accepts any brief answer that is right, even if it is shorter, less
+   detailed or worded differently from their own. A fair teacher rejects an answer that
+   is factually wrong, names the wrong thing, uses an invented or non-standard term, or
+   answers a different question.
+
+Return ONLY JSON, with the reason written before the verdict:
+{{"your_answer": "a few words", "question_makes_sense": true or false, "reason": "one short sentence", "fair_teacher_accepts": true or false}}
+"""
+    try:
+        raw = _ollama(prompt, temperature=0, num_predict=200, json_format=True, timeout=VERIFY_TIMEOUT_SECONDS)
+        check = json.loads(raw)
+    except (requests.RequestException, ValueError, Exception) as e:
+        return False, f"self-check could not run: {str(e)[:80]}"
+
+    problem = str(check.get("problem") or check.get("reason") or "").strip()
+    if data.get("type") == "mcq":
+        choice = str(check.get("your_choice", "")).strip().upper()[:1]
+        marked = str(data.get("correct_answer", "")).strip().upper()[:1]
+        if choice != marked:
+            return False, f"checker picked {choice or '?'}, question marks {marked}" + (f": {problem}" if problem else "")
+        if check.get("exactly_one_correct") is not True:
+            return False, problem or "more than one option could be correct"
+    else:
+        if check.get("fair_teacher_accepts") is not True:
+            return False, f"checker answered '{check.get('your_answer', '')}'" + (f": {problem}" if problem else "")
+    if check.get("question_makes_sense") is not True:
+        return False, problem or "the question does not make sense"
+    return True, None
 
 
 def grade_short_answer(question: str, expected_answer: str, student_answer: str):

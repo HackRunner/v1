@@ -1283,7 +1283,8 @@ async function doBulkGenerate() {
           <div class="bulk-meta"><strong>Q${i+1}</strong><span class="badge badge-neutral">${isShort ? 'short answer' : 'mcq'}</span></div>
           <span class="badge ${passed ? 'badge-green' : 'badge-red'}">${escapeHtml(passed ? 'valid' : reason || 'invalid')}</span>
         </div>
-        <div class="bulk-q">${escapeHtml(item.question)}</div>
+        <div class="bulk-q">${escapeHtml(item.question || '(no question returned)')}</div>
+        ${item.validation?.detail ? `<div class="log-reason">${escapeHtml(item.validation.detail)}</div>` : ''}
         ${isShort
           ? `<div class="bulk-answer">Answer: <span>${escapeHtml(item.answer || '—')}</span></div>`
           : `<div class="opt-chips">${(item.options||[]).map(o => {
