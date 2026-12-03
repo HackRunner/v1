@@ -10,14 +10,15 @@ HackRunner is a cybersecurity learning and assessment platform. Students practis
   - An acronym check.
   - A second model call that answers the question itself and rejects it if it disagrees.
 - **AI short-answer grading with injection protection.** An exact match is accepted straight away. Answers over 20 words, or answers that only repeat the question, are rejected without calling the model. Everything else is judged by the model, which tells the student why. The student's answer is treated as untrusted data: it is cleaned, quoted, and the prompt tells the model never to follow instructions inside it.
-- **Class codes.** Each teacher gets a 6-character code at signup, and students join a class with it.
-- **Teacher stats.** Students, leaderboard, per-topic accuracy, per-student detail and student feedback.
+- **Class codes.** Each teacher gets a 6-character code at signup, with a copy button, and students join a class with it.
+- **Teacher stats.** Students, leaderboard, per-topic accuracy, per-student detail and student feedback. Click a student in the Students list or on the Leaderboard, or pick one from the Student detail list, to see their results; nobody needs to know a user ID.
 - **3D topic network.** A rotating network of the six topics around a "HackRunner" shield:
   - Drag to rotate; zoom with Ctrl + scroll or a pinch.
   - Hovering a node shows how many questions are available.
   - On the student dashboard, clicking a node loads a question on that topic.
   - A ring marks topics a student has mastered: at least 70% correct over at least 3 answers.
 - **"Defend the network" mini-game.** Optional and calm. Click the coral threats as they drift toward a node to block them and get a short security tip for that topic. There is no fail state, and it can be paused.
+- **Light animations.** Cards fade in, tabs slide, numbers count up, the result check draws in when an answer is right, and a shimmer with "AI is thinking…" shows while answers are graded or questions generated. They are short, CSS-based and switched off when the system asks for reduced motion.
 - **Developer console.** Generation stats, all, rejected and warning logs, bulk generation and student feedback.
 
 ## Tech stack
@@ -119,9 +120,9 @@ kill $(lsof -ti tcp:8000)
 
 1. **Sign up** as a student, teacher or developer. If email confirmation is on in your Supabase project, confirm the email before logging in.
 2. **Developer → Bulk generate:** pick a topic, a count (up to 20) and a question type. Expect roughly 10–30 s per question and some rejections; Stats and Rejected show the reasons.
-3. **Teacher:** your class code is shown at the top of the dashboard. Share it with your students.
+3. **Teacher:** your class code is shown at the top of the dashboard. Copy it with the **Copy** button and share it with your students.
 4. **Student → Join class:** enter the code. Then practise in **Practice**, either by typing a topic or by clicking a node in the 3D network. Questions you have already answered aren't shown again.
-5. **Teacher:** the Students, Leaderboard, Topic stats, Student detail and Feedback tabs show the class's results.
+5. **Teacher:** the Students, Leaderboard, Topic stats, Student detail and Feedback tabs show the class's results. Click a student (or choose one under Student detail) to see their attempts and accuracy.
 
 ### Auth in short
 

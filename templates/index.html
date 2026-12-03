@@ -8,7 +8,7 @@
 <link rel="preload" href="/static/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin/>
 <link rel="preload" href="/static/fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin/>
 <!-- ?v= changes with each restyle so browsers don't keep an old cached copy -->
-<link rel="stylesheet" href="/static/css/app.css?v=sea-5"/>
+<link rel="stylesheet" href="/static/css/app.css?v=anim-1"/>
 </head>
 <body>
 
@@ -230,7 +230,10 @@
       <div class="class-code-card" id="t-class-code-box" style="display:none">
         <div>
           <div class="eyebrow">Your class code</div>
-          <div class="class-code" id="t-class-code"></div>
+          <div class="class-code-line">
+            <div class="class-code" id="t-class-code"></div>
+            <button type="button" class="btn btn-secondary btn-sm copy-btn" id="copy-code-btn" onclick="copyClassCode()" aria-label="Copy class code">Copy</button>
+          </div>
         </div>
         <p>Share this code with your students so they can join your class.</p>
       </div>
@@ -289,15 +292,17 @@
       </div>
 
       <div id="teacher-student-detail" class="teacher-sub sub-panel" style="display:none">
-        <div class="card">
+        <div class="card" id="detail-picker-card">
           <div class="form-group" style="margin-bottom:0">
-            <label class="form-label" for="detail-sid">Student ID</label>
-            <div class="input-row">
-              <input class="form-input" id="detail-sid" placeholder="student user_id"/>
-              <button class="btn btn-secondary btn-sm" onclick="loadStudentDetail()">Load</button>
+            <label class="form-label" for="detail-sid">Student</label>
+            <div class="picker-row">
+              <select class="form-select" id="detail-sid" onchange="loadStudentDetail(this.value)">
+                <option value="">Loading your students…</option>
+              </select>
             </div>
           </div>
         </div>
+        <div id="detail-empty" style="display:none"></div>
         <div id="student-detail-result" style="display:none">
           <div class="stats-row stats-row-3">
             <div class="stat-card tint-blue"><div class="stat-label">Total attempts</div><div class="stat-value" id="sd-total">—</div></div>
@@ -607,16 +612,17 @@ function practiseTopic(topic) {
    NUMBER COUNTER ANIMATION
 ═══════════════════════════════════════════ */
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-function animateNumber(el, target, suffix = '') {
+function animateNumber(el, target, suffix = '', decimals = 0) {
   const num = parseFloat(target);
   if (isNaN(num)) { el.textContent = target; return; }
-  if (reduceMotion.matches) { el.textContent = Math.round(num) + suffix; return; }
+  const show = v => (decimals ? v.toFixed(decimals) : Math.round(v)) + suffix;
+  if (reduceMotion.matches) { el.textContent = show(num); return; }
   const duration = 700;
   const startTime = performance.now();
   function update(now) {
     const t = Math.min((now - startTime) / duration, 1);
     const ease = 1 - Math.pow(1 - t, 3);
-    el.textContent = Math.round(num * ease) + suffix;
+    el.textContent = show(num * ease);
     if (t < 1) requestAnimationFrame(update);
   }
   requestAnimationFrame(update);
@@ -634,6 +640,81 @@ function toast(msg, isError = false) {
   t.className = 'toast show' + (isError ? ' error' : '');
   clearTimeout(t._timer);
   t._timer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+/* ══════════════════════════════════════════
+   SMALL UI ANIMATIONS
+═══════════════════════════════════════════ */
+// Shimmer placeholder + "… thinking" dots, shown while the server or the AI works
+function thinkingHtml(label, lines = 3) {
+  const bars = ['w-90', 'w-70', 'w-50'].slice(0, lines).map(w => `<div class="shimmer-line ${w}"></div>`).join('');
+  return `<div class="ai-thinking" role="status">${bars}<div class="thinking-text">${escapeHtml(label)}<span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span></div></div>`;
+}
+function revealNearby(el) {
+  el.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'nearest' });
+}
+// Run show() only if the wait lasts long enough to notice, so fast replies don't flash a placeholder
+function showIfSlow(show, ms = 250) {
+  const t = setTimeout(show, ms);
+  return () => clearTimeout(t);
+}
+
+const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="check-ring" cx="12" cy="12" r="12"/><path class="check-path" d="M7 12.5l3.3 3.3L17.2 9"/></svg>';
+const CROSS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="cross-ring" cx="12" cy="12" r="12"/><path class="cross-path" d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg>';
+function resultHtml(ok, body = '') {
+  const icon = ok ? CHECK_SVG + '<span class="burst" aria-hidden="true">' + '<i></i>'.repeat(8) + '</span>' : CROSS_SVG;
+  return `<div class="result ${ok ? 'ok' : 'bad shake'}">
+    <div class="result-title"><span class="result-icon">${icon}</span>${ok ? 'Correct!' : 'Not quite'}</div>${body}
+  </div>`;
+}
+
+// One highlight per tab bar that slides to the active tab
+function attachTabIndicator(bar) {
+  if (bar._indicator) return;
+  const ind = document.createElement('span');
+  ind.className = 'tab-indicator no-anim';
+  ind.setAttribute('aria-hidden', 'true');
+  bar._indicator = ind;
+  bar.classList.add('has-indicator');
+  const place = () => {
+    if (ind.parentNode !== bar) bar.prepend(ind);          // the role switcher rebuilds its buttons
+    const active = bar.querySelector('.nav-tab.active');
+    // Hidden: don't slide in from the old spot on the next show. (Only touch the class when it
+    // changes: the observer watches class changes, so an unconditional add would loop.)
+    if (!active || !bar.offsetParent) { if (!ind.classList.contains('no-anim')) ind.classList.add('no-anim'); return; }
+    ind.style.width = active.offsetWidth + 'px';
+    ind.style.height = active.offsetHeight + 'px';
+    ind.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+    // On narrow screens the bar scrolls sideways: keep the active tab in view
+    const left = active.offsetLeft, right = left + active.offsetWidth;
+    if (left < bar.scrollLeft || right > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollTo({ left: Math.max(0, left - 8), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+    }
+    if (ind.classList.contains('no-anim')) requestAnimationFrame(() => requestAnimationFrame(() => ind.classList.remove('no-anim')));
+  };
+  new MutationObserver(place).observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  new ResizeObserver(place).observe(bar);
+  place();
+}
+
+async function copyClassCode() {
+  const btn = document.getElementById('copy-code-btn');
+  const code = document.getElementById('t-class-code').textContent.trim();
+  try {
+    await navigator.clipboard.writeText(code);
+  } catch (e) {
+    toast("Couldn't copy automatically. Select the code and copy it.", true);
+    return;
+  }
+  btn.classList.add('copied');
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Copied!';
+  btn.setAttribute('aria-label', 'Class code copied');
+  clearTimeout(btn._timer);
+  btn._timer = setTimeout(() => {
+    btn.classList.remove('copied');
+    btn.textContent = 'Copy';
+    btn.setAttribute('aria-label', 'Copy class code');
+  }, 1800);
 }
 
 async function api(method, path, body) {
@@ -850,6 +931,7 @@ function initApp() {
   document.getElementById('user-role-display').textContent = currentUser.role;
 
   document.getElementById('t-class-code-box').style.display = 'none';
+  resetTeacherViews();
   if (currentUser.user_id) {
     ['stats-uid','join-uid','fb-uid'].forEach(id => { const el = document.getElementById(id); if (el) el.value = currentUser.user_id; });
     if (currentUser.role === 'teacher') {
@@ -990,6 +1072,7 @@ function teacherTab(tab) {
 
   const tid = currentUser?.user_id;
 
+  if (tab === 'student-detail' && tid) ensureStudentPicker();
   if (tab === 'feedback') {
     startTabLoad();
     loadFeedback('teacher').then(finishTabLoad).catch(finishTabLoad);
@@ -1060,8 +1143,14 @@ async function getQuestion(e) {
   currentAnswered = false; selectedOption = null;
   const mcqArea = document.getElementById('mcq-area');
   mcqArea.style.display = 'none';
+  const cancelPlaceholder = showIfSlow(() => {
+    document.getElementById('mcq-display').innerHTML = thinkingHtml('Finding a question');
+    mcqArea.style.display = 'block';
+    revealNearby(mcqArea);
+  });
   try {
     const data = await api('POST', '/student/question', { user_id: uid || 'guest', topic, question_type: questionType });
+    cancelPlaceholder();
     currentQuestionId = data.question_id;
     currentQuestionType = data.type || questionType;
     if (currentQuestionType === 'short_answer') renderShortAnswer(data);
@@ -1069,7 +1158,11 @@ async function getQuestion(e) {
     mcqArea.style.display = 'block';
     mcqArea.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'nearest' });
     toast('Question loaded!');
-  } catch(err) { toast(err.message, true); }
+  } catch(err) {
+    cancelPlaceholder();
+    mcqArea.style.display = 'none';
+    toast(err.message, true);
+  }
   btn.disabled = false; btn.textContent = 'Generate question';
 }
 
@@ -1137,23 +1230,25 @@ async function submitAnswer(e) {
   btn.disabled = true;
   btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span> Checking…';
   const uid = currentUser?.user_id || 'guest';
+  const expEl = document.getElementById('mcq-exp');
+  const cancelThinking = currentQuestionType === 'short_answer'
+    ? showIfSlow(() => { expEl.innerHTML = thinkingHtml('AI is thinking', 2); expEl.classList.add('show'); revealNearby(expEl); })
+    : () => {};
   try {
     const data = await api('POST', '/student/submit', { user_id: uid, question_id: currentQuestionId, selected_answer: answerToSubmit });
+    cancelThinking();
     currentAnswered = true;
-    const expEl = document.getElementById('mcq-exp');
 
     if (currentQuestionType === 'short_answer') {
       const ok = data.correct;
-      expEl.innerHTML = `
-        <div class="result ${ok ? 'ok' : 'bad'}">
-          <div class="result-title">${ok ? '✓ Correct!' : '✗ Not quite'}</div>
+      expEl.innerHTML = resultHtml(ok, `
           <div class="result-line">Your answer: <strong>${escapeHtml(answerToSubmit)}</strong></div>
           ${!ok ? `<div class="result-line">Expected answer: <strong>${escapeHtml(data.correct_answer)}</strong></div>` : ''}
-          ${data.grading_reason ? `<div class="result-why"><strong>Why:</strong> ${escapeHtml(data.grading_reason)}</div>` : ''}
-        </div>
-        <div class="explanation-text"><strong>Explanation:</strong> ${escapeHtml(data.explanation)}</div>`;
+          ${data.grading_reason ? `<div class="result-why"><strong>Why:</strong> ${escapeHtml(data.grading_reason)}</div>` : ''}`) +
+        `<div class="explanation-text"><strong>Explanation:</strong> ${escapeHtml(data.explanation)}</div>`;
     } else {
-      expEl.innerHTML = `<div class="explanation-text"><strong>Explanation:</strong> ${escapeHtml(data.explanation)}</div>`;
+      expEl.innerHTML = resultHtml(data.correct, data.correct ? '' : `<div class="result-line">The correct answer is <strong>${escapeHtml(data.correct_answer)}</strong>.</div>`) +
+        `<div class="explanation-text"><strong>Explanation:</strong> ${escapeHtml(data.explanation)}</div>`;
       const correct = data.correct_answer;
       document.querySelectorAll('.mcq-option').forEach(el => {
         const lbl = el.id.replace('opt-','');
@@ -1162,10 +1257,14 @@ async function submitAnswer(e) {
       });
     }
     expEl.classList.add('show');
+    revealNearby(expEl.querySelector('.result') || expEl);
     btn.style.display = 'none';
     loadTopicProgress();
     toast(data.correct ? '✓ Correct!' : `✗ Wrong. Correct: ${data.correct_answer}`, !data.correct);
   } catch(err) {
+    cancelThinking();
+    expEl.classList.remove('show');
+    expEl.innerHTML = '';
     btn.disabled = false;
     btn.textContent = 'Submit answer';
     if (inp) inp.disabled = false;
@@ -1222,14 +1321,15 @@ async function loadStudents(autoTid) {
   const el = document.getElementById('students-list');
   try {
     const data = await api('GET', `/teacher/students/${tid}`);
-    if (!data.length) { el.innerHTML = emptyState('👥', 'No students in your class yet'); return; }
-    let html = `<div class="data-table"><div class="table-head"><div>Name</div><div>Email</div><div>ID</div></div>`;
+    if (tid === currentUser?.user_id) teacherStudents = Promise.resolve(data);
+    if (!data.length) { el.innerHTML = emptyState('👥', noStudentsText()); return; }
+    let html = `<div class="data-table"><div class="table-head cols-3"><div>Name</div><div>Email</div><div></div></div>`;
     data.forEach((s,i) => {
-      html += `<div class="table-row-item" style="animation-delay:${i*40}ms">
-        <div><strong>${escapeHtml(s.name)}</strong></div>
-        <div class="cell-muted">${escapeHtml(s.email)}</div>
-        <div class="cell-id">${escapeHtml(s.id)}</div>
-      </div>`;
+      html += `<button type="button" class="table-row-item cols-3 row-button" data-sid="${escapeHtml(s.id)}" onclick="openStudentDetail(this.dataset.sid)" style="animation-delay:${Math.min(i*40, 320)}ms">
+        <span><strong>${escapeHtml(s.name)}</strong></span>
+        <span class="cell-muted">${escapeHtml(s.email)}</span>
+        <span class="row-go" aria-hidden="true">View details →</span>
+      </button>`;
     });
     el.innerHTML = html + `</div>`;
   } catch(err) {
@@ -1250,12 +1350,13 @@ async function loadLeaderboard(autoTid) {
     data.forEach((s,i) => {
       const rankClass = i < 3 ? ranks[i] : '';
       const accClass = s.accuracy >= 80 ? 'badge-green' : s.accuracy >= 50 ? 'badge-amber' : 'badge-red';
-      html += `<div class="lb-row" style="animation-delay:${i*50}ms">
-        <div class="lb-rank ${rankClass}">#${i+1}</div>
-        <div class="lb-name">${escapeHtml(s.name)}</div>
-        <div class="lb-attempts">${escapeHtml(s.attempts)} attempts</div>
-        <div><span class="badge ${accClass}">${escapeHtml(s.accuracy)}%</span></div>
-      </div>`;
+      html += `<button type="button" class="lb-row row-button" data-sid="${escapeHtml(s.student_id)}" onclick="openStudentDetail(this.dataset.sid)" style="animation-delay:${Math.min(i*60, 360)}ms">
+        <span class="lb-rank ${rankClass}">#${i+1}</span>
+        <span class="lb-name">${escapeHtml(s.name)}</span>
+        <span class="lb-attempts">${escapeHtml(s.attempts)} attempts</span>
+        <span><span class="badge ${accClass}">${escapeHtml(s.accuracy)}%</span></span>
+        <span class="row-go" aria-hidden="true">→</span>
+      </button>`;
     });
     el.innerHTML = html + `</div>`;
   } catch(err) {
@@ -1280,13 +1381,17 @@ async function loadTopics(autoTid) {
       html += `<div class="topic-item" style="animation-delay:${i*40}ms">
         <div class="topic-name">${escapeHtml(topic)}</div>
         <div class="score-bar-wrap"><div class="score-bar"><div class="score-fill ${level}" data-target="${Math.max(0, Math.min(100, Number(acc) || 0))}"></div></div></div>
-        <div class="topic-pct ${pctClass}">${escapeHtml(acc)}%</div>
+        <div class="topic-pct ${pctClass}" data-target="${escapeHtml(acc)}">${escapeHtml(acc)}%</div>
       </div>`;
     });
     el.innerHTML = html + `</div>`;
     // Bars show accuracy out of 100%
     requestAnimationFrame(() => {
       el.querySelectorAll('.score-fill[data-target]').forEach(bar => { bar.style.width = bar.dataset.target + '%'; });
+      el.querySelectorAll('.topic-pct[data-target]').forEach(p => {
+        const decimals = Math.min(2, (String(p.dataset.target).split('.')[1] || '').length);
+        animateNumber(p, p.dataset.target, '%', decimals);
+      });
     });
   } catch(err) {
     if (el.querySelector('.skeleton-card')) el.innerHTML = emptyState('📚', 'Could not load topic stats');
@@ -1294,11 +1399,70 @@ async function loadTopics(autoTid) {
   }
 }
 
-async function loadStudentDetail() {
-  const sid = document.getElementById('detail-sid').value.trim();
-  if (!sid) { toast('Enter student ID', true); return; }
+// The signed-in teacher's students (a promise, so the tabs share one request per login)
+let teacherStudents = null;
+function noStudentsText() {
+  const code = currentUser?.class_code;
+  return code ? `Share your class code ${code} with students to get started.` : 'No students in your class yet.';
+}
+function getTeacherStudents() {
+  if (!teacherStudents) {
+    teacherStudents = api('GET', `/teacher/students/${currentUser.user_id}`);
+    teacherStudents.catch(() => { teacherStudents = null; });   // retry next time
+  }
+  return teacherStudents;
+}
+function resetTeacherViews() {
+  teacherStudents = null;
+  document.getElementById('students-list').innerHTML = emptyState('👥', 'Loading your students…');
+  document.getElementById('lb-list').innerHTML = emptyState('🏆', 'Loading the leaderboard…');
+  document.getElementById('topics-list').innerHTML = emptyState('📚', 'Loading topic stats…');
+  document.getElementById('detail-sid').innerHTML = '<option value="">Loading your students…</option>';
+  document.getElementById('detail-picker-card').style.display = '';
+  document.getElementById('detail-empty').style.display = 'none';
+  document.getElementById('student-detail-result').style.display = 'none';
+}
+async function ensureStudentPicker(selected) {
+  const sel = document.getElementById('detail-sid');
+  const card = document.getElementById('detail-picker-card');
+  const empty = document.getElementById('detail-empty');
+  let list;
   try {
-    const data = await api('GET', `/teacher/student/${sid}`);
+    list = await getTeacherStudents();
+  } catch (err) {
+    sel.innerHTML = '<option value="">Could not load your students</option>';
+    toast(err.message, true);
+    return;
+  }
+  if (!list.length) {
+    card.style.display = 'none';
+    empty.innerHTML = emptyState('👥', noStudentsText());
+    empty.style.display = 'block';
+    document.getElementById('student-detail-result').style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  empty.style.display = 'none';
+  const keep = selected || sel.value;
+  const label = s => (s.name || s.email || 'Unnamed student') + (s.name && s.email ? ` · ${s.email}` : '');
+  const sorted = [...list].sort((a, b) => label(a).localeCompare(label(b)));
+  sel.innerHTML = '<option value="">Choose a student…</option>' +
+    sorted.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(label(s))}</option>`).join('');
+  if (keep && sorted.some(s => s.id === keep)) sel.value = keep;
+}
+async function openStudentDetail(sid) {
+  if (!sid) return;
+  teacherTab('student-detail');
+  await ensureStudentPicker(sid);
+  loadStudentDetail(sid);
+}
+
+async function loadStudentDetail(sid) {
+  const result = document.getElementById('student-detail-result');
+  if (!sid) { result.style.display = 'none'; return; }
+  try {
+    const data = await api('GET', `/teacher/student/${encodeURIComponent(sid)}`);
+    if (document.getElementById('detail-sid').value !== sid) return;   // another student was picked meanwhile
     document.getElementById('sd-name').textContent = data.name;
     document.getElementById('student-detail-result').style.display = 'block';
     animateNumber(document.getElementById('sd-total'), data.total_attempts);
@@ -1382,7 +1546,7 @@ async function doBulkGenerate() {
   const btn = document.getElementById('bulk-btn');
   btn.disabled = true;
   btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span> Generating…';
-  document.getElementById('bulk-results').innerHTML = `<div class="loading-state"><div class="spinner"></div><div class="loading-text">Generating ${count} ${questionType === 'short_answer' ? 'short-answer' : 'multiple-choice'} questions…</div></div>`;
+  document.getElementById('bulk-results').innerHTML = `<div class="card">${thinkingHtml(`AI is generating ${count} ${questionType === 'short_answer' ? 'short-answer' : 'multiple-choice'} questions`)}</div>`;
   try {
     const data = await api('POST', '/dev/bulk-generate', { topic, count, question_type: questionType });
     let html = `<div class="section-label">${data.length} results</div>`;
@@ -1452,6 +1616,7 @@ function prefillBulk(topic) {
    STARTUP
 ═══════════════════════════════════════════ */
 renderSceneFallbacks();
+document.querySelectorAll('.nav-tabs').forEach(attachTabIndicator);
 renderTopicChips('landing-chips', landingPick);
 renderTopicChips('practice-chips', practiseTopic);
 
