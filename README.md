@@ -87,4 +87,9 @@ order by table_name, ordinal_position;
 - The AI grader treats partial answers as wrong. For "What is a phishing attack used to steal?" (expected "Sensitive information"), "passwords" is marked incorrect.
 - In `app/model.py`, `temperature` is outside `options` in the two question generators, so Ollama ignores it there. The grader sets it correctly.
 - One Supabase client (`app/supabase_client.py`) is shared by all requests, and signing up or logging in switches it to that user's session. This works today because the tables are readable and writable with the anon key. If stricter RLS policies are added, data calls should use a client that is separate from the auth calls.
-- On Windows, `--reload` occasionally fails to restart the worker after a file change. If a code change doesn't take effect, stop the server and start it again.
+- **Auto-reload on Windows:** run the server in a normal terminal window, where `--reload` restarts it in about 1 s after you save a file. On Windows, uvicorn restarts its worker by sending it a Ctrl+C event, which only arrives when the server has a console of its own. If you start it with its output redirected or without a console (a background job, `Start-Process -Redirect…`, some IDE or task runners), a reload can hang. The log then says `Reloading...` and nothing else, and the old code keeps running. In that setup, drop `--reload` and restart by hand.
+  - To restart: press Ctrl+C in the server window and run the start command again.
+  - If port 8000 stays busy (`[Errno 10048]` on start), kill the old server and its worker:
+    ```powershell
+    taskkill /F /T /PID (Get-NetTCPConnection -LocalPort 8000 -State Listen).OwningProcess
+    ```
